@@ -44,6 +44,8 @@
       color: #333;
       background-image: url('https://img.freepik.com/free-photo/old-paper-texture_1194-5415.jpg');
       background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
       background-attachment: fixed;
       font-size: 18px;
     }
@@ -514,6 +516,10 @@
       body {
         font-size: 16px;
         font-family: "DFKai-SB", "標楷體", "KaiTi", "楷体", "Microsoft JhengHei", "微軟正黑體", sans-serif;
+        /* iOS/Android 上 fixed 背景易糊、易失效；改隨頁面捲動較清楚 */
+        background-attachment: scroll;
+        background-size: cover;
+        background-position: center top;
       }
       
       .container {
@@ -522,12 +528,15 @@
 
       .content {
         padding: 15px;
+        /* 選品後內容鋪滿時，降低遮蓋讓紙紋仍可見 */
+        background-color: rgba(255, 255, 255, 0.72);
       }
 
       .sutra-line {
         padding: 15px;  /* 減少手機版的內邊距 */
         margin-bottom: 20px;  /* 減少行間距 */
         max-width: 100%;  /* 使用全寬 */
+        background-color: rgba(255, 255, 255, 0.82);
       }
 
       .original-text {
