@@ -7,7 +7,7 @@
 [![訪問線上版本](https://img.shields.io/badge/🌐-訪問線上版本-00AA00?style=for-the-badge&logo=google&logoColor=white)](https://script.google.com/macros/s/AKfycbxzWiK-jRfWXS2M9AuIFG3rK0_GveXn3UvtEWhu3Yv2M3HD-ZvWSJQ4miEi5-WdOANsqQ/exec)
 [![GitHub 倉庫](https://img.shields.io/badge/GitHub-源代碼-blue?style=for-the-badge&logo=github)](https://github.com/Rong-bit/dts-maitreya)
 
-> **⚠️ 重要提示**：此 GitHub 倉庫只提供源代碼。要使用完整的應用程式功能，請點擊上方按鈕訪問線上版本（部署於 Google Apps Script）。
+> **⚠️ 重要提示**：此 GitHub 倉庫只提供源代碼，**不能**直接當網站使用。請一律開線上版本（Google Apps Script）。若已啟用 GitHub Pages（`/docs`），會自動導向線上版。
 
 ---
 
