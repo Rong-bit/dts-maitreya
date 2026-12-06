@@ -263,21 +263,22 @@ function isAdmin() {
   }
 }
 
-// 添加自定義菜單
 function onOpen() {
   const ui = SpreadsheetApp.getUi();
   ui.createMenu('佛經系統')
     .addItem('管理同音字', 'showHomophoneManager')
     .addSeparator()
-    .addItem('測試 Gemini 2.5 Flash', 'testGemini25Flash')
+    .addItem('測試 Gemini 3.5 Flash-Lite', 'testGemini35FlashLite')
     .addItem('檢查 API 配額狀態', 'showQuotaStatusDialog')
-    .addItem('翻譯選取的欄位', 'translateSelectedRange')
-    .addItem('翻譯當前工作表', 'translateCurrentSheet')
-    .addItem('翻譯所有工作表', 'translateAllSheets')
+    .addItem('翻譯選取的欄位', 'translateSelectedRange') // 新增
+    .addItem('翻譯當前工作表', 'translateCurrentSheet') // 新增
+    .addItem('翻譯所有工作表', 'translateAllSheets') // 新增
     .addSeparator()
     .addItem('設置 API 金鑰', 'showApiKeyDialog')
     .addSeparator()
     .addItem('設置欄位寬度', 'setColumnWidth')
+    .addItem('清除文字間空白', 'removeAllSpaces')
+    .addItem('隔行清除選取內容', 'clearAlternateRowsInSelection')
     .addToUi();
 }
 
@@ -323,10 +324,18 @@ function showQuotaStatusDialog() {
       message += '配額重置時間：每日 UTC 00:00';
     } else if (quotaStatus.success) {
       message += '您可以正常使用翻譯功能。\n\n';
-      message += '免費層限制：\n';
+      message += '配額限制說明：\n';
+      message += '【免費層（Free Tier）】\n';
       message += '- 每日請求限制：200次\n';
       message += '- 每分鐘請求限制：15次\n';
-      message += '- 建議在翻譯間隔2秒以上';
+      message += '- 配額重置：每日 UTC 00:00\n\n';
+      message += '【付費層（Paid Tier）】\n';
+      message += '- 每日請求限制：更高（依方案而定）\n';
+      message += '- 每分鐘請求限制：更高（依方案而定）\n';
+      message += '- 配額重置：依方案而定\n\n';
+      message += '注意：即使是付費會員，仍然會有配額限制，\n';
+      message += '但限制會比免費層高很多。\n';
+      message += '建議在翻譯間隔2秒以上以避免觸發限制。';
     }
     
     ui.alert('API 配額狀態', message, ui.ButtonSet.OK);
@@ -401,6 +410,44 @@ function cleanTranslationText(text) {
   return text.replace(/\n/g, '').replace(/\r/g, '').trim();
 }
 
+// 工具函數：保留引號（只檢查原文開頭和結尾的引號，不干擾翻譯結果中間AI合理添加的引號）
+function preserveQuotationMarks(originalText, translatedText) {
+  if (!originalText || !translatedText) return translatedText;
+  
+  let result = translatedText.trim();
+  const originalTrimmed = originalText.trim();
+  
+  // 只處理開頭的「：如果原文開頭有「，確保翻譯結果開頭也有「
+  if (originalTrimmed.startsWith('「')) {
+    // 如果原文開頭有「，但翻譯結果開頭沒有「，則添加
+    if (!result.startsWith('「')) {
+      result = '「' + result;
+    }
+  } else {
+    // 如果原文開頭沒有「，但翻譯結果開頭有「，則移除開頭的「
+    // 注意：只移除開頭的「，不移除中間的「（因為AI可能合理添加引號來表達對話）
+    while (result.startsWith('「')) {
+      result = result.substring(1).trim();
+    }
+  }
+  
+  // 只處理結尾的」：如果原文結尾有」，確保翻譯結果結尾也有」
+  if (originalTrimmed.endsWith('」')) {
+    // 如果原文結尾有」，但翻譯結果結尾沒有」，則添加
+    if (!result.endsWith('」')) {
+      result = result + '」';
+    }
+  } else {
+    // 如果原文結尾沒有」，但翻譯結果結尾有」，則移除結尾的」
+    // 注意：只移除結尾的」，不移除中間的」（因為AI可能合理添加引號來表達對話）
+    while (result.endsWith('」')) {
+      result = result.substring(0, result.length - 1).trim();
+    }
+  }
+  
+  return result;
+}
+
 // 工具函數：處理 API 錯誤響應
 function handleApiError(response, responseCode) {
   const errorText = response.getContentText();
@@ -461,7 +508,7 @@ function checkApiQuotaStatus() {
     }
     
     // 發送一個簡單的測試請求來檢查配額狀態
-    const response = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + apiKey, {
+    const response = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + apiKey, {
       method: 'post',
       contentType: 'application/json',
       payload: JSON.stringify({
@@ -508,17 +555,17 @@ function checkApiQuotaStatus() {
   }
 }
 
-// 測試 Gemini 2.5 Flash 模型（發送第一個 API 請求）
-function testGemini25Flash() {
+// 測試 Gemini 3.5 Flash-Lite 模型（發送第一個 API 請求）
+function testGemini35FlashLite() {
   try {
     const apiKey = checkApiKey();
     if (!apiKey) {
       throw new Error('請先設置 API 金鑰');
     }
     
-    Logger.log('開始測試 Gemini 2.5 Flash 模型...');
+    Logger.log('開始測試 Gemini 3.5 Flash-Lite 模型...');
     
-    const response = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + apiKey, {
+    const response = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + apiKey, {
       method: 'post',
       contentType: 'application/json',
       payload: JSON.stringify({
@@ -539,38 +586,38 @@ function testGemini25Flash() {
       Logger.log('API 響應：' + JSON.stringify(result));
       
       const translation = extractTranslationFromResponse(result);
-      Logger.log('Gemini 2.5 Flash 翻譯結果：' + translation);
+      Logger.log('Gemini 3.5 Flash-Lite 翻譯結果：' + translation);
       
       // 移除換行符，確保翻譯結果在一行內
       const cleanTranslation = cleanTranslationText(translation);
       
       const ui = SpreadsheetApp.getUi();
       ui.alert(
-        'Gemini 2.5 Flash 測試成功',
-        `模型：gemini-2.5-flash\n\n原文：爾時佛告諸比丘：「汝等見是富樓那彌多羅尼子否。我常稱其於說法人中、最為第一。」\n\n翻譯：${cleanTranslation}\n\n✅ Gemini 2.5 Flash 模型運作正常！`,
+        'Gemini 3.5 Flash-Lite 測試成功',
+        `模型：gemini-3.5-flash-lite\n\n原文：爾時佛告諸比丘：「汝等見是富樓那彌多羅尼子否。我常稱其於說法人中、最為第一。」\n\n翻譯：${cleanTranslation}\n\n✅ Gemini 3.5 Flash-Lite 模型運作正常！`,
         ui.ButtonSet.OK
       );
       
       return {
         success: true,
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         translation: cleanTranslation,
-        message: 'Gemini 2.5 Flash 模型測試成功！'
+        message: 'Gemini 3.5 Flash-Lite 模型測試成功！'
       };
     } else {
       const errorHandling = handleApiError(response, responseCode);
       throw errorHandling.error;
     }
   } catch (error) {
-    Logger.log('測試 Gemini 2.5 Flash 錯誤：' + error.toString());
+    Logger.log('測試 Gemini 3.5 Flash-Lite 錯誤：' + error.toString());
     const ui = SpreadsheetApp.getUi();
-    ui.alert('測試失敗', 'Gemini 2.5 Flash 模型測試失敗：' + error.message, ui.ButtonSet.OK);
+    ui.alert('測試失敗', 'Gemini 3.5 Flash-Lite 模型測試失敗：' + error.message, ui.ButtonSet.OK);
     
     return {
       success: false,
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       error: error.message,
-      message: 'Gemini 2.5 Flash 模型測試失敗'
+      message: 'Gemini 3.5 Flash-Lite 模型測試失敗'
     };
   }
 }
@@ -586,7 +633,7 @@ function translateText(text) {
     
     Logger.log('開始翻譯文本：' + text.substring(0, 50) + '...');
     
-    const response = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + apiKey, {
+    const response = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + apiKey, {
       method: 'post',
       contentType: 'application/json',
       payload: JSON.stringify({
@@ -614,7 +661,10 @@ function translateText(text) {
     Logger.log('翻譯成功：' + translation.substring(0, 50) + '...');
     
     // 移除換行符，確保翻譯結果在一行內
-    const cleanTranslation = cleanTranslationText(translation);
+    let cleanTranslation = cleanTranslationText(translation);
+    
+    // 檢查原文是否有「或」，如果有，確保翻譯結果也包含相應的引號
+    cleanTranslation = preserveQuotationMarks(text, cleanTranslation);
     
     return cleanTranslation;
   } catch (error) {
@@ -764,9 +814,12 @@ function batchTranslateAllSheets() {
             const originalText = data[i][j];
             const translationColumn = j + 1;
             
+            // 檢查對應的翻譯欄位是否為空（需要重新讀取，因為可能已經被翻譯）
+            const currentTranslation = sheet.getRange(i + 1, translationColumn + 1).getValue();
+            
             // 只翻譯有原文且對應翻譯欄位為空的內容
             if (originalText && originalText.trim() !== '' && 
-                (!data[i][translationColumn] || data[i][translationColumn].trim() === '')) {
+                (!currentTranslation || currentTranslation.toString().trim() === '')) {
               Logger.log(`正在翻譯 ${sheetName} 第 ${i + 1} 行，第 ${j + 1} 列 -> 第 ${translationColumn + 1} 列：${originalText}`);
               
               try {
@@ -774,7 +827,9 @@ function batchTranslateAllSheets() {
                 Logger.log('翻譯結果：' + translation);
                 
                 if (translation && !translation.startsWith('翻譯失敗：')) {
+                  // 立即寫入工作表（每翻譯一句就寫入）
                   sheet.getRange(i + 1, translationColumn + 1).setValue(translation);
+                  Logger.log(`翻譯成功並已寫入：${translation}`);
                 } else {
                   Logger.log(`第 ${i + 1} 行翻譯結果為空`);
                   throw new Error('翻譯失敗：' + translation);
@@ -784,6 +839,12 @@ function batchTranslateAllSheets() {
                 Utilities.sleep(2000);
               } catch (error) {
                 Logger.log(`翻譯失敗：第 ${i + 1} 行，第 ${j + 1} 列 -> 第 ${translationColumn + 1} 列：${error.message}`);
+                
+                // 檢查是否為配額限制錯誤
+                if (isQuotaError(error)) {
+                  Logger.log('檢測到配額限制，停止翻譯');
+                  return `翻譯因配額限制中斷，已處理工作表：${sheetName}`;
+                }
               }
             }
           }
@@ -1738,7 +1799,6 @@ function translateSelectedRange() {
     
     if (response === ui.Button.YES) {
       const values = selectedRange.getValues();
-      const newValues = [...values];
       const startRow = selectedRange.getRow();
       const startCol = selectedRange.getColumn();
       
@@ -1760,9 +1820,12 @@ function translateSelectedRange() {
             const originalText = values[i][j];
             const translationColumn = actualCol + 1; // 對應的翻譯欄位
             
+            // 檢查對應的翻譯欄位是否為空（需要重新讀取，因為可能已經被翻譯）
+            const currentTranslation = sheet.getRange(actualRow, translationColumn).getValue();
+            
             // 只翻譯有原文且對應翻譯欄位為空的內容
             if (originalText && originalText.trim() !== '' && 
-                (!values[i][translationColumn - startCol] || values[i][translationColumn - startCol].trim() === '')) {
+                (!currentTranslation || currentTranslation.toString().trim() === '')) {
               try {
                 Logger.log(`正在翻譯：第 ${actualRow} 行，第 ${actualCol} 列 -> 第 ${translationColumn} 列`);
                 Logger.log(`原文：${originalText}`);
@@ -1770,17 +1833,10 @@ function translateSelectedRange() {
                 // 使用 AI 翻譯
                 const translation = translateText(originalText);
                 
-                // 檢查對應的翻譯欄位是否在選取範圍內
-                const translationColIndex = translationColumn - startCol;
-                if (translationColIndex >= 0 && translationColIndex < values[i].length) {
-                  // 翻譯欄位在選取範圍內，直接更新
-                  newValues[i][translationColIndex] = translation;
-                } else {
-                  // 翻譯欄位不在選取範圍內，直接寫入工作表
-                  sheet.getRange(actualRow, translationColumn).setValue(translation);
-                }
+                // 立即寫入工作表（每翻譯一句就寫入）
+                sheet.getRange(actualRow, translationColumn).setValue(translation);
                 
-                Logger.log(`翻譯成功：${translation}`);
+                Logger.log(`翻譯成功並已寫入：${translation}`);
                 successCount++;
                 
                 // 添加延遲以避免觸發 API 限制
@@ -1804,9 +1860,6 @@ function translateSelectedRange() {
         // 如果遇到配額限制，跳出外層循環
         if (quotaExceeded) break;
       }
-      
-      // 更新選取範圍
-      selectedRange.setValues(newValues);
       
       if (quotaExceeded) {
         ui.alert('翻譯中斷', `選取範圍「${rangeA1}」的翻譯因配額限制中斷：成功 ${successCount} 個，失敗 ${errorCount} 個。請等待配額重置後繼續。`, ui.ButtonSet.OK);
@@ -1841,7 +1894,10 @@ function translateCurrentSheet() {
     if (response === ui.Button.YES) {
       const range = sheet.getDataRange();
       const values = range.getValues();
-      const newValues = [...values];
+      
+      let successCount = 0;
+      let errorCount = 0;
+      let quotaExceeded = false;
       
       // 遍歷每一列
       for (let i = 1; i < values.length; i++) {
@@ -1852,9 +1908,12 @@ function translateCurrentSheet() {
             const originalText = values[i][j];
             const translationColumn = j + 1;
             
+            // 檢查對應的翻譯欄位是否為空（需要重新讀取，因為可能已經被翻譯）
+            const currentTranslation = sheet.getRange(i + 1, translationColumn + 1).getValue();
+            
             // 只翻譯有原文且對應翻譯欄位為空的內容
             if (originalText && originalText.trim() !== '' && 
-                (!values[i][translationColumn] || values[i][translationColumn].trim() === '')) {
+                (!currentTranslation || currentTranslation.toString().trim() === '')) {
               try {
                 Logger.log(`正在翻譯：第 ${i + 1} 行，第 ${j + 1} 列 -> 第 ${translationColumn + 1} 列`);
                 Logger.log(`原文：${originalText}`);
@@ -1862,23 +1921,39 @@ function translateCurrentSheet() {
                 // 使用 AI 翻譯
                 const translation = translateText(originalText);
                 
-                // 將翻譯放入對應的偶數欄
-                newValues[i][translationColumn] = translation;
-                Logger.log(`翻譯成功：${translation}`);
+                // 立即寫入工作表（每翻譯一句就寫入）
+                sheet.getRange(i + 1, translationColumn + 1).setValue(translation);
+                Logger.log(`翻譯成功並已寫入：${translation}`);
+                
+                successCount++;
                 
                 // 添加延遲以避免觸發 API 限制
                 Utilities.sleep(2000);
               } catch (error) {
                 Logger.log(`翻譯失敗：第 ${i + 1} 行，第 ${j + 1} 列 -> 第 ${translationColumn + 1} 列：${error.message}`);
+                
+                // 檢查是否為配額限制錯誤
+                if (isQuotaError(error)) {
+                  quotaExceeded = true;
+                  Logger.log('檢測到配額限制，停止翻譯');
+                  break;
+                }
+                
+                errorCount++;
               }
             }
           }
         }
+        
+        // 如果遇到配額限制，跳出外層循環
+        if (quotaExceeded) break;
       }
       
-      // 更新工作表
-      range.setValues(newValues);
-      ui.alert('翻譯完成', '當前工作表的翻譯已完成！', ui.ButtonSet.OK);
+      if (quotaExceeded) {
+        ui.alert('翻譯中斷', `當前工作表的翻譯因配額限制中斷：成功 ${successCount} 個，失敗 ${errorCount} 個。請等待配額重置後繼續。`, ui.ButtonSet.OK);
+      } else {
+        ui.alert('翻譯完成', `當前工作表的翻譯已完成：成功 ${successCount} 個，失敗 ${errorCount} 個！`, ui.ButtonSet.OK);
+      }
     }
   } catch (error) {
     Logger.log('翻譯錯誤：' + error.toString());
@@ -2048,7 +2123,7 @@ function getAllSheetAndChapterNames() {
 // ==================== 閱讀進度追蹤功能 ====================
 
 // 保存閱讀進度
-function saveReadingProgress(sheetName, chapterIndex, lineNumber) {
+function saveReadingProgress(sheetName, chapterIndex, lineNumber, chapterTitle = '') {
   try {
     const userEmail = Session.getActiveUser().getEmail();
     const properties = PropertiesService.getUserProperties();
@@ -2066,25 +2141,71 @@ function saveReadingProgress(sheetName, chapterIndex, lineNumber) {
       }
     }
     
-    // 更新或創建進度記錄
+    // 檢查是否與當前進度相同，避免重複保存（支援舊格式和新格式）
+    if (allProgress.current) {
+      const currentSheet = allProgress.current.s || allProgress.current.sheetName;
+      const currentChapter = (allProgress.current.c !== undefined ? allProgress.current.c : allProgress.current.chapterIndex);
+      const currentLine = (allProgress.current.l !== undefined ? allProgress.current.l : allProgress.current.lineNumber);
+      
+      if (currentSheet === sheetName &&
+          currentChapter === chapterIndex &&
+          currentLine === lineNumber) {
+        // 進度沒有變化，不需要保存
+        return { success: true, message: '進度未變更', skipped: true };
+      }
+    }
+    
+    // 更新或創建進度記錄（使用更緊湊的格式）
     const progressData = {
-      sheetName: sheetName,
-      chapterIndex: chapterIndex,
-      lineNumber: lineNumber,
-      timestamp: new Date().toISOString()
+      s: sheetName,        // 縮寫以節省空間
+      c: chapterIndex,
+      l: lineNumber,
+      t: Date.now(),       // 使用時間戳而非 ISO 字符串，更節省空間
+      ct: chapterTitle || ''  // 品名（chapterTitle）
     };
     
-    // 使用工作表名稱作為鍵，一個用戶只能有一個當前進度
-    allProgress.current = progressData;
+    // 如果當前進度存在且不同，將其移入歷史記錄（最多保留最近5個）
+    // 支援舊格式和新格式
+    const currentSheet = allProgress.current ? (allProgress.current.s || allProgress.current.sheetName) : null;
+    const currentChapter = allProgress.current ? (allProgress.current.c !== undefined ? allProgress.current.c : allProgress.current.chapterIndex) : null;
+    const currentLine = allProgress.current ? (allProgress.current.l !== undefined ? allProgress.current.l : allProgress.current.lineNumber) : null;
     
-    // 也保存歷史記錄（最多保留最近10個）
-    if (!allProgress.history) {
-      allProgress.history = [];
+    if (allProgress.current && 
+        !(currentSheet === sheetName && 
+          currentChapter === chapterIndex && 
+          currentLine === lineNumber)) {
+      // 將當前進度轉換為新格式（如果是舊格式）
+      const oldCurrent = allProgress.current;
+      const normalizedCurrent = {
+        s: oldCurrent.s || oldCurrent.sheetName,
+        c: oldCurrent.c !== undefined ? oldCurrent.c : oldCurrent.chapterIndex,
+        l: oldCurrent.l !== undefined ? oldCurrent.l : oldCurrent.lineNumber,
+        t: oldCurrent.t || (oldCurrent.timestamp ? new Date(oldCurrent.timestamp).getTime() : Date.now()),
+        ct: oldCurrent.ct || oldCurrent.chapterTitle || ''
+      };
+      if (!allProgress.history) {
+        allProgress.history = [];
+      }
+      // 將舊的當前進度加入歷史（避免重複，支援舊格式和新格式）
+      const isDuplicate = allProgress.history.some(h => {
+        const hSheet = h.s || h.sheetName;
+        const hChapter = (h.c !== undefined ? h.c : h.chapterIndex);
+        const hLine = (h.l !== undefined ? h.l : h.lineNumber);
+        return hSheet === normalizedCurrent.s &&
+               hChapter === normalizedCurrent.c &&
+               hLine === normalizedCurrent.l;
+      });
+      if (!isDuplicate) {
+        allProgress.history.unshift(normalizedCurrent);
+        // 只保留最近10個歷史記錄
+        if (allProgress.history.length > 10) {
+          allProgress.history = allProgress.history.slice(0, 10);
+        }
+      }
     }
-    allProgress.history.unshift(progressData);
-    if (allProgress.history.length > 10) {
-      allProgress.history = allProgress.history.slice(0, 10);
-    }
+    
+    // 更新當前進度
+    allProgress.current = progressData;
     
     // 保存到 Properties
     properties.setProperty(progressKey, JSON.stringify(allProgress));
@@ -2106,13 +2227,80 @@ function getReadingProgress() {
     
     const existingProgress = properties.getProperty(progressKey);
     if (existingProgress) {
-      return JSON.parse(existingProgress);
+      const data = JSON.parse(existingProgress);
+      // 轉換回完整的格式以便前端使用（支援舊格式和新格式）
+      const formattedData = {
+        current: data.current ? {
+          sheetName: data.current.s || data.current.sheetName,
+          chapterIndex: data.current.c !== undefined ? data.current.c : data.current.chapterIndex,
+          lineNumber: data.current.l !== undefined ? data.current.l : data.current.lineNumber,
+          chapterTitle: data.current.ct || data.current.chapterTitle || '',
+          timestamp: data.current.t ? new Date(data.current.t).toISOString() : (data.current.timestamp || new Date().toISOString())
+        } : null,
+        history: (data.history || []).map(h => ({
+          sheetName: h.s || h.sheetName,
+          chapterIndex: h.c !== undefined ? h.c : h.chapterIndex,
+          lineNumber: h.l !== undefined ? h.l : h.lineNumber,
+          chapterTitle: h.ct || h.chapterTitle || '',
+          timestamp: h.t ? new Date(h.t).toISOString() : (h.timestamp || new Date().toISOString())
+        }))
+      };
+      return formattedData;
     }
     
     return { current: null, history: [] };
   } catch (error) {
     Logger.log('獲取閱讀進度錯誤：' + error.toString());
     return { current: null, history: [] };
+  }
+}
+
+// 刪除單個進度記錄
+function deleteProgressRecord(type, index) {
+  try {
+    const userEmail = Session.getActiveUser().getEmail();
+    const properties = PropertiesService.getUserProperties();
+    const progressKey = `READING_PROGRESS_${userEmail}`;
+    
+    // 獲取現有進度
+    let allProgress = {};
+    const existingProgress = properties.getProperty(progressKey);
+    if (existingProgress) {
+      try {
+        allProgress = JSON.parse(existingProgress);
+      } catch (e) {
+        return { success: false, message: '進度數據錯誤' };
+      }
+    }
+    
+    // 刪除當前進度（需要先轉換格式進行比對）
+    if (type === 'current') {
+      allProgress.current = null;
+    } 
+    // 刪除歷史記錄中的某一項（注意：這裡的 index 是前端傳來的歷史記錄索引）
+    else if (type === 'history' && typeof index === 'number') {
+      if (allProgress.history && Array.isArray(allProgress.history) && index >= 0 && index < allProgress.history.length) {
+        allProgress.history.splice(index, 1);
+      } else {
+        return { success: false, message: '找不到指定的歷史記錄' };
+      }
+    } else {
+      return { success: false, message: '無效的刪除參數' };
+    }
+    
+    // 如果當前進度和歷史記錄都為空，刪除整個屬性
+    if (!allProgress.current && (!allProgress.history || allProgress.history.length === 0)) {
+      properties.deleteProperty(progressKey);
+    } else {
+      // 保存更新後的進度
+      properties.setProperty(progressKey, JSON.stringify(allProgress));
+    }
+    
+    Logger.log(`刪除進度記錄：${type} - ${index}`);
+    return { success: true, message: '進度已刪除' };
+  } catch (error) {
+    Logger.log('刪除進度錯誤：' + error.toString());
+    return { success: false, message: '刪除失敗：' + error.message };
   }
 }
 
@@ -2254,4 +2442,514 @@ function clearAllBookmarks() {
     return { success: false, message: '清除失敗：' + error.message };
   }
 }
-  
+
+//清除所有空白
+function removeAllSpaces() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss ? ss.getActiveSheet() : null;
+  if (!sheet) {
+    throw new Error('找不到作用中的工作表');
+  }
+
+  const range = sheet.getActiveRange();
+  if (!range) {
+    SpreadsheetApp.getUi().alert('請先選取要處理的範圍。');
+    return;
+  }
+
+  const values = range.getValues();
+  const formulas = range.getFormulas();
+
+  let hasModification = false;
+  const formulaCells = [];
+
+  for (let i = 0; i < values.length; i++) {
+    for (let j = 0; j < values[i].length; j++) {
+      // 跳過公式儲存格，避免覆蓋公式本身
+      if (formulas[i][j]) {
+        formulaCells.push({ rowOffset: i, colOffset: j, formula: formulas[i][j] });
+        continue;
+      }
+
+      const cellValue = values[i][j];
+      if (typeof cellValue === 'string') {
+        // 移除常見的空白字符（半形、全形、不換行空白等）
+        const cleaned = cellValue.replace(/[\u0020\u00A0\u1680\u2000-\u200B\u202F\u205F\u3000]/g, '');
+        if (cleaned !== cellValue) {
+          values[i][j] = cleaned;
+          hasModification = true;
+        }
+      }
+    }
+  }
+
+  if (!hasModification) {
+    SpreadsheetApp.getActive().toast('選取範圍內未發現需要處理的空白。', '清除空白');
+    return;
+  }
+
+  range.setValues(values);
+
+  // 僅對原本是公式的儲存格重新設定公式，避免清空純文字
+  formulaCells.forEach(cell => {
+    range.getCell(cell.rowOffset + 1, cell.colOffset + 1).setFormula(cell.formula);
+  });
+
+  SpreadsheetApp.getActive().toast('已清除選取範圍內的全形與半形空白。', '清除空白');
+}
+
+// 隔行刪除：刪除選取範圍內的每隔一列（第二列、第四列……），並上移同欄位內容
+function clearAlternateRowsInSelection() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss ? ss.getActiveSheet() : null;
+  if (!sheet) {
+    throw new Error('找不到作用中的工作表');
+  }
+
+  const range = sheet.getActiveRange();
+  if (!range) {
+    SpreadsheetApp.getUi().alert('請先選取要處理的欄位。');
+    return;
+  }
+
+  const numRows = range.getNumRows();
+  const numCols = range.getNumColumns();
+  const startRow = range.getRow();
+  const startColumn = range.getColumn();
+
+  if (numRows < 2) {
+    SpreadsheetApp.getActive().toast('選取範圍不足兩列，無需隔行刪除。', '隔行刪除');
+    return;
+  }
+
+  const rowsToDelete = [];
+  for (let offset = 1; offset < numRows; offset += 2) {
+    rowsToDelete.push(offset);
+  }
+
+  if (rowsToDelete.length === 0) {
+    SpreadsheetApp.getActive().toast('選取範圍內沒有需要刪除的隔列。', '隔行刪除');
+    return;
+  }
+
+  // 由下而上刪除，避免索引因刪除而變動
+  for (let i = rowsToDelete.length - 1; i >= 0; i--) {
+    const offset = rowsToDelete[i];
+    const targetRange = sheet.getRange(startRow + offset, startColumn, 1, numCols);
+    targetRange.deleteCells(SpreadsheetApp.Dimension.ROWS);
+  }
+
+  SpreadsheetApp.getActive().toast('已刪除選取範圍中每隔一列的內容（並上移資料）。', '隔行刪除');
+}
+
+// --- Google Cloud Text-to-Speech ---
+// 方式 A：指令碼屬性 GOOGLE_TTS_API_KEY（金鑰「應用程式限制」必須設為「無」，不可用 HTTP 參照網址）
+// 方式 B：Apps Script 連結的 GCP 專案啟用 TTS API，並在 manifest 加入 cloud-platform 權限後重新授權
+
+function isGoogleTtsConfigured() {
+  const key = PropertiesService.getScriptProperties().getProperty('GOOGLE_TTS_API_KEY');
+  return !!(key && String(key).trim());
+}
+
+function getGoogleTtsApiKey_() {
+  const key = PropertiesService.getScriptProperties().getProperty('GOOGLE_TTS_API_KEY');
+  return key ? String(key).trim() : '';
+}
+
+/** Standard 免費額約 400 萬字/月，預設留緩衝；可在指令碼屬性設 GOOGLE_TTS_MONTHLY_CHAR_LIMIT 覆寫 */
+function getTtsMonthlyCharLimit_() {
+  const raw = PropertiesService.getScriptProperties().getProperty('GOOGLE_TTS_MONTHLY_CHAR_LIMIT');
+  const n = parseInt(raw, 10);
+  if (!isNaN(n) && n > 0) return n;
+  return 3800000;
+}
+
+function getCurrentTtsMonthKey_() {
+  const now = new Date();
+  return Utilities.formatDate(now, Session.getScriptTimeZone() || 'Asia/Taipei', 'yyyy-MM');
+}
+
+function getTtsMonthlyUsage_() {
+  const props = PropertiesService.getScriptProperties();
+  const monthKey = getCurrentTtsMonthKey_();
+  const limit = getTtsMonthlyCharLimit_();
+  let chars = 0;
+  try {
+    const saved = JSON.parse(props.getProperty('GOOGLE_TTS_USAGE_JSON') || '{}');
+    if (saved.month === monthKey) {
+      chars = parseInt(saved.chars, 10) || 0;
+    }
+  } catch (e) {
+    chars = 0;
+  }
+  return {
+    month: monthKey,
+    chars: chars,
+    limit: limit,
+    remaining: Math.max(0, limit - chars),
+    limitReached: chars >= limit
+  };
+}
+
+function checkTtsMonthlyCharQuota_(additionalChars) {
+  const usage = getTtsMonthlyUsage_();
+  const need = parseInt(additionalChars, 10) || 0;
+  if (usage.limitReached || usage.chars + need > usage.limit) {
+    return {
+      allowed: false,
+      usage: usage,
+      error: '已達本月雲端語音字數上限（' + usage.chars.toLocaleString() + ' / ' + usage.limit.toLocaleString() + ' 字），' +
+        '為避免產生費用已停止朗讀。下月 1 日會自動恢復，或請管理員提高 GOOGLE_TTS_MONTHLY_CHAR_LIMIT。'
+    };
+  }
+  return { allowed: true, usage: usage };
+}
+
+function recordTtsMonthlyChars_(charCount) {
+  const count = parseInt(charCount, 10) || 0;
+  if (count <= 0) return;
+  const props = PropertiesService.getScriptProperties();
+  const monthKey = getCurrentTtsMonthKey_();
+  const usage = getTtsMonthlyUsage_();
+  const nextChars = (usage.month === monthKey ? usage.chars : 0) + count;
+  props.setProperty('GOOGLE_TTS_USAGE_JSON', JSON.stringify({
+    month: monthKey,
+    chars: nextChars
+  }));
+}
+
+/** 供前端顯示本月用量 */
+function getGoogleTtsUsageStatus() {
+  const usage = getTtsMonthlyUsage_();
+  return {
+    configured: isGoogleTtsConfigured(),
+    month: usage.month,
+    charsUsed: usage.chars,
+    charLimit: usage.limit,
+    charsRemaining: usage.remaining,
+    limitReached: usage.limitReached
+  };
+}
+
+function formatTtsError_(message) {
+  const msg = String(message || '');
+  if (/has not been used|is disabled|texttospeech\.googleapis\.com/i.test(msg)) {
+    const projectMatch = msg.match(/project\s+(\d+)/i);
+    const projectId = projectMatch ? projectMatch[1] : '';
+    const enableUrl = projectId
+      ? 'https://console.developers.google.com/apis/api/texttospeech.googleapis.com/overview?project=' + projectId
+      : 'https://console.cloud.google.com/apis/library/texttospeech.googleapis.com';
+    return '尚未啟用 Cloud Text-to-Speech API。\n\n' +
+      '【請操作】\n' +
+      '1. 開啟：' + enableUrl + '\n' +
+      '2. 點「啟用」\n' +
+      '3. 確認此專案已啟用帳單（免費額度內不會收費）\n' +
+      '4. 等待 2～5 分鐘後，在 Apps Script 執行 testGoogleTts 再試';
+  }
+  if (/does not exist|misspelled/i.test(msg)) {
+    return '語音名稱已失效（Google 已更新語音清單）。\n\n' +
+      '請重新部署程式後，在網頁「引擎→Google 雲端」重新選擇語音，\n' +
+      '或執行 testGoogleTts 查看目前可用的語音名稱。';
+  }
+  if (/insufficient authentication scopes/i.test(msg)) {
+    return '請修正 API 金鑰設定（勿使用 OAuth 備援）。\n\n' +
+      'Cloud Console → 憑證 → API 金鑰：\n' +
+      '• 應用程式限制：無\n' +
+      '• API 限制：僅 Cloud Text-to-Speech API\n' +
+      '• 確認已啟用 Text-to-Speech API 與帳單\n' +
+      '更新 Code.gs 後重新部署，再執行 testGoogleTts 測試。';
+  }
+  if (/blocked|PERMISSION_DENIED|API key not valid|403|401/i.test(msg)) {
+    return msg + '\n\n【請檢查 API 金鑰】\n' +
+      '1. Cloud Console → 憑證 → 您的金鑰\n' +
+      '2. 應用程式限制：選「無」（不可選 HTTP 參照網址）\n' +
+      '3. API 限制：僅勾選「Cloud Text-to-Speech API」\n' +
+      '4. 同一專案已啟用 Text-to-Speech API 且已啟用帳單\n' +
+      '5. Apps Script 指令碼屬性 GOOGLE_TTS_API_KEY 為正確金鑰';
+  }
+  return msg;
+}
+
+function parseTtsHttpResponse_(response) {
+  const status = response.getResponseCode();
+  const bodyText = response.getContentText();
+  let body = {};
+  try {
+    body = JSON.parse(bodyText);
+  } catch (e) {
+    return { success: false, error: formatTtsError_('TTS 回應格式錯誤（HTTP ' + status + '）') };
+  }
+  if (status !== 200) {
+    const errMsg = body.error && body.error.message ? body.error.message : ('HTTP ' + status);
+    return { success: false, error: formatTtsError_(errMsg) };
+  }
+  if (!body.audioContent) {
+    return { success: false, error: '未取得音訊資料' };
+  }
+  return { success: true, audioContent: body.audioContent, mimeType: 'audio/mpeg' };
+}
+
+function requestTtsWithApiKey_(payload, apiKey) {
+  const url = 'https://texttospeech.googleapis.com/v1/text:synthesize';
+  const jsonPayload = JSON.stringify(payload);
+
+  // 方式 1：標頭帶金鑰（建議）
+  const headerResponse = UrlFetchApp.fetch(url, {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { 'X-Goog-Api-Key': apiKey },
+    payload: jsonPayload,
+    muteHttpExceptions: true
+  });
+  if (headerResponse.getResponseCode() === 200) {
+    return headerResponse;
+  }
+
+  // 方式 2：網址參數帶金鑰（部分環境較穩定）
+  return UrlFetchApp.fetch(url + '?key=' + encodeURIComponent(apiKey), {
+    method: 'post',
+    contentType: 'application/json',
+    payload: jsonPayload,
+    muteHttpExceptions: true
+  });
+}
+
+function getGoogleTtsSetupInfo() {
+  return {
+    configured: isGoogleTtsConfigured(),
+    steps: [
+      '前往 Google Cloud Console 建立專案，啟用「Cloud Text-to-Speech API」並啟用帳單',
+      '建立 API 金鑰：應用程式限制選「無」（勿選 HTTP 參照網址，否則 Apps Script 會被 blocked）',
+      'API 限制僅勾選「Cloud Text-to-Speech API」',
+      'Apps Script → 專案設定 → 指令碼屬性 → 新增 GOOGLE_TTS_API_KEY',
+      '儲存後重新部署網頁應用程式，重新整理頁面，引擎選「Google 雲端」',
+      '在 Apps Script 執行 testGoogleTts 確認 success: true',
+      '（可選）GOOGLE_TTS_MONTHLY_CHAR_LIMIT：每月字數上限，預設 380 萬，超過後 App 自動停用雲端朗讀以免超過免費額'
+    ]
+  };
+}
+
+function extractLanguageCodeFromVoice_(voiceName) {
+  const match = String(voiceName || '').match(/^([a-z]{2,3}-[A-Z]{2})/);
+  return match ? match[1] : 'cmn-CN';
+}
+
+function getVoiceSortKey_(languageCode, voiceName, ssmlGender) {
+  const code = String(languageCode || '');
+  const name = String(voiceName || '');
+  const g = String(ssmlGender || '').toUpperCase();
+  let gender = '2';
+  if (g === 'FEMALE') gender = '0';
+  else if (g === 'MALE') gender = '1';
+  let region = '5';
+  if (/cmn-TW|zh-TW/i.test(code) || /cmn-TW|zh-TW/i.test(name)) region = '0';
+  else if (/cmn-CN|zh-CN/i.test(code) || /cmn-CN|zh-CN/i.test(name)) region = '2';
+  else if (/yue-HK/i.test(code) || /yue-HK/i.test(name)) region = '9';
+  let tier = '5';
+  if (name.indexOf('Standard') >= 0) tier = '0';
+  else if (name.indexOf('Wavenet') >= 0) tier = '1';
+  else if (name.indexOf('Neural2') >= 0) tier = '2';
+  else if (name.indexOf('Chirp3') >= 0) tier = '3';
+  return gender + region + tier + name;
+}
+
+function getVoiceTierLabel_(voiceName) {
+  const name = String(voiceName || '');
+  if (name.indexOf('Standard') >= 0) return '標準';
+  if (name.indexOf('Chirp3') >= 0) return 'Chirp3 HD';
+  if (name.indexOf('Neural2') >= 0) return 'Neural2';
+  if (name.indexOf('Wavenet') >= 0) return 'WaveNet';
+  return '語音';
+}
+
+function getVoiceGenderLabelZh_(ssmlGender) {
+  const g = String(ssmlGender || '').toUpperCase();
+  if (g === 'MALE') return '男聲';
+  if (g === 'FEMALE') return '女聲';
+  return '中性';
+}
+
+function getRegionLabelZh_(languageCode, voiceName) {
+  const code = String(languageCode || '');
+  const name = String(voiceName || '');
+  if (/cmn-TW|zh-TW/i.test(code) || /cmn-TW|zh-TW/i.test(name)) return '台灣';
+  if (/cmn-CN|zh-CN/i.test(code) || /cmn-CN|zh-CN/i.test(name)) return '華語';
+  if (/yue-HK/i.test(code) || /yue-HK/i.test(name)) return '粵語';
+  return code || '中文';
+}
+
+function getVoiceShortName_(voiceName) {
+  const parts = String(voiceName || '').split('-');
+  if (parts.length >= 3) return parts.slice(2).join('-');
+  return voiceName;
+}
+
+function isStandardCloudVoice_(voiceName) {
+  return /-Standard-/i.test(String(voiceName || ''));
+}
+
+function buildCloudVoiceLabel_(voiceName, languageCode, ssmlGender) {
+  const gender = getVoiceGenderLabelZh_(ssmlGender);
+  const region = getRegionLabelZh_(languageCode, voiceName);
+  const short = getVoiceShortName_(voiceName);
+  return gender + ' · ' + region + ' · 標準 · ' + short;
+}
+
+function parseVoicesList_(bodyText) {
+  let body = {};
+  try {
+    body = JSON.parse(bodyText);
+  } catch (e) {
+    return [];
+  }
+  const voices = body.voices || [];
+  const result = [];
+  voices.forEach(function(v) {
+    const name = v.name || '';
+    const codes = v.languageCodes || [];
+    const primaryCode = codes[0] || extractLanguageCodeFromVoice_(name);
+    const isChinese = codes.some(function(c) {
+      return /^(cmn-TW|zh-TW|cmn-CN|zh-CN|yue-HK)/i.test(c);
+    }) || /^(cmn|zh|yue)-/i.test(name);
+    if (!isChinese) return;
+    if (!isStandardCloudVoice_(name)) return;
+    const gender = v.ssmlGender || '';
+    result.push({
+      name: name,
+      languageCode: primaryCode,
+      gender: gender,
+      label: buildCloudVoiceLabel_(name, primaryCode, gender),
+      sortKey: getVoiceSortKey_(primaryCode, name, gender)
+    });
+  });
+  result.sort(function(a, b) {
+    return a.sortKey < b.sortKey ? -1 : (a.sortKey > b.sortKey ? 1 : 0);
+  });
+  return result.map(function(v) {
+    return {
+      name: v.name,
+      label: v.label,
+      languageCode: v.languageCode,
+      gender: v.gender
+    };
+  });
+}
+
+function listGoogleTtsVoicesFromApi_() {
+  const apiKey = getGoogleTtsApiKey_();
+  if (!apiKey) return [];
+
+  let response = UrlFetchApp.fetch('https://texttospeech.googleapis.com/v1/voices', {
+    headers: { 'X-Goog-Api-Key': apiKey },
+    muteHttpExceptions: true
+  });
+  if (response.getResponseCode() !== 200) {
+    response = UrlFetchApp.fetch(
+      'https://texttospeech.googleapis.com/v1/voices?key=' + encodeURIComponent(apiKey),
+      { muteHttpExceptions: true }
+    );
+  }
+  if (response.getResponseCode() !== 200) return [];
+  return parseVoicesList_(response.getContentText());
+}
+
+function getGoogleTtsVoicesFallback_() {
+  return [
+    { name: 'cmn-TW-Standard-A', gender: 'FEMALE', languageCode: 'cmn-TW', label: buildCloudVoiceLabel_('cmn-TW-Standard-A', 'cmn-TW', 'FEMALE') },
+    { name: 'cmn-TW-Standard-B', gender: 'MALE', languageCode: 'cmn-TW', label: buildCloudVoiceLabel_('cmn-TW-Standard-B', 'cmn-TW', 'MALE') },
+    { name: 'cmn-TW-Standard-C', gender: 'MALE', languageCode: 'cmn-TW', label: buildCloudVoiceLabel_('cmn-TW-Standard-C', 'cmn-TW', 'MALE') },
+    { name: 'cmn-CN-Standard-A', gender: 'FEMALE', languageCode: 'cmn-CN', label: buildCloudVoiceLabel_('cmn-CN-Standard-A', 'cmn-CN', 'FEMALE') },
+    { name: 'cmn-CN-Standard-B', gender: 'MALE', languageCode: 'cmn-CN', label: buildCloudVoiceLabel_('cmn-CN-Standard-B', 'cmn-CN', 'MALE') },
+    { name: 'yue-HK-Standard-A', gender: 'FEMALE', languageCode: 'yue-HK', label: buildCloudVoiceLabel_('yue-HK-Standard-A', 'yue-HK', 'FEMALE') },
+    { name: 'yue-HK-Standard-B', gender: 'MALE', languageCode: 'yue-HK', label: buildCloudVoiceLabel_('yue-HK-Standard-B', 'yue-HK', 'MALE') }
+  ];
+}
+
+function getGoogleTtsVoices() {
+  try {
+    const fromApi = listGoogleTtsVoicesFromApi_();
+    if (fromApi.length > 0) return fromApi;
+  } catch (e) {
+    Logger.log('listGoogleTtsVoicesFromApi_ 錯誤：' + e.toString());
+  }
+  return getGoogleTtsVoicesFallback_();
+}
+
+function getDefaultGoogleTtsVoice_() {
+  const voices = getGoogleTtsVoices();
+  if (!voices.length) return 'cmn-TW-Standard-A';
+  const twVoice = voices.find(function(v) {
+    return /cmn-TW|zh-TW/i.test(v.languageCode || '') || /cmn-TW|zh-TW/i.test(v.name);
+  });
+  if (twVoice) return twVoice.name;
+  const cnVoice = voices.find(function(v) {
+    return /cmn-CN|zh-CN/i.test(v.languageCode || '') || /cmn-CN|zh-CN/i.test(v.name);
+  });
+  return cnVoice ? cnVoice.name : voices[0].name;
+}
+
+function synthesizeSpeech(text, voiceName, speakingRate) {
+  const apiKey = getGoogleTtsApiKey_();
+  if (!apiKey) {
+    return { success: false, error: '未設定 GOOGLE_TTS_API_KEY，請在 Apps Script 指令碼屬性中設定 API 金鑰' };
+  }
+
+  const trimmed = text ? String(text).trim() : '';
+  if (!trimmed) {
+    return { success: false, error: '朗讀文字為空' };
+  }
+
+  const voice = voiceName || getDefaultGoogleTtsVoice_();
+  const voiceList = getGoogleTtsVoices();
+  const voiceMeta = voiceList.find(function(v) { return v.name === voice; });
+  const languageCode = voiceMeta && voiceMeta.languageCode
+    ? voiceMeta.languageCode
+    : extractLanguageCodeFromVoice_(voice);
+  const rate = Math.max(0.25, Math.min(4.0, Number(speakingRate) || 1.0));
+  const inputText = trimmed.length > 4500 ? trimmed.substring(0, 4500) : trimmed;
+
+  const quotaCheck = checkTtsMonthlyCharQuota_(inputText.length);
+  if (!quotaCheck.allowed) {
+    return { success: false, error: quotaCheck.error, usage: quotaCheck.usage };
+  }
+
+  const payload = {
+    input: { text: inputText },
+    voice: { languageCode: languageCode, name: voice },
+    audioConfig: {
+      audioEncoding: 'MP3',
+      speakingRate: rate,
+      pitch: 0
+    }
+  };
+
+  try {
+    const response = requestTtsWithApiKey_(payload, apiKey);
+    const result = parseTtsHttpResponse_(response);
+    if (result.success) {
+      recordTtsMonthlyChars_(inputText.length);
+    }
+    return result;
+  } catch (error) {
+    Logger.log('synthesizeSpeech 錯誤：' + error.toString());
+    return { success: false, error: formatTtsError_(error.toString()) };
+  }
+}
+
+/** 在 Apps Script 編輯器執行此函式可測試 TTS 是否設定正確 */
+function testGoogleTts() {
+  const defaultVoice = getDefaultGoogleTtsVoice_();
+  Logger.log('使用語音：' + defaultVoice);
+  const result = synthesizeSpeech('南無妙法蓮華經', defaultVoice, 1.0);
+  if (result.success) {
+    Logger.log(JSON.stringify({
+      success: true,
+      voice: defaultVoice,
+      mimeType: result.mimeType,
+      audioBytes: result.audioContent ? Math.floor(result.audioContent.length * 0.75) : 0
+    }, null, 2));
+  } else {
+    Logger.log(JSON.stringify(result, null, 2));
+  }
+  return result;
+}
