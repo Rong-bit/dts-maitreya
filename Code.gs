@@ -1370,7 +1370,7 @@ function showHomophoneManager() {
                   格式說明：<br>
                   1. 每行一個同音字，可用逗號、Tab 或多個空格分隔：漢字,同音字,品名,行號<br>
                   2. 品名和行號可選，留空表示全域預設<br>
-                  3. 每行一個同音字<br>
+                  3. 行號請填畫面上的行號（非試算表列號；試算表第 2 列＝畫面第 1 行）<br>
                   4. 支持批量導入，可直接從 Excel/試算表複製貼上<br>
                   5. 支持生僻字和特殊字符
                 </div>
@@ -1388,8 +1388,8 @@ function showHomophoneManager() {
             </div>
             <div class="form-group">
               <label for="lineNumber">行號：</label>
-              <input type="number" id="lineNumber" placeholder="請輸入行號（留空為該品名預設）" min="1">
-              <div class="example">提示：留空表示該品名的預設，輸入數字表示特定行</div>
+              <input type="number" id="lineNumber" placeholder="請輸入畫面上的行號（留空為該品名預設）" min="1">
+              <div class="example">提示：請填閱讀畫面上顯示的行號（例如「第 1 行」就填 1），不要填試算表列號。試算表第 2 列＝畫面第 1 行。留空表示該品名預設。</div>
             </div>
             <div class="form-group">
               <label for="char">漢字：</label>

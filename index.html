@@ -1735,12 +1735,16 @@
     // 添加緩存機制
     let homophoneDictCache = {};
     let lastHomophoneDictFetch = 0;
+    let speechHomophoneDictCache = null;
+    let speechHomophoneDictFetchedAt = 0;
     const CACHE_DURATION = 5 * 60 * 1000; // 5分鐘緩存
 
     // 清除同音字緩存
     function clearHomophoneCache() {
       homophoneDictCache = {};
       lastHomophoneDictFetch = 0;
+      speechHomophoneDictCache = null;
+      speechHomophoneDictFetchedAt = 0;
     }
 
     // 添加一個變量來追踪當前的同音字處理和當前經文
@@ -2796,6 +2800,94 @@
       return cleanText;
     }
 
+    // 取得畫面上的原文（忽略同音字顯示層，避免朗讀依賴「顯示同音字」開關）
+    function getOriginalLineText(textElement) {
+      if (!textElement) return '';
+      const clone = textElement.cloneNode(true);
+      clone.querySelectorAll('.homophone-text').forEach(el => el.remove());
+      return clone.textContent || '';
+    }
+
+    function getChapterTitleFromLineElement(textElement) {
+      const parentLine = textElement && textElement.closest('.sutra-line');
+      if (!parentLine) return '';
+      const chapter = parentLine.closest('.chapter-content');
+      const titleEl = chapter && chapter.querySelector('.chapter-title');
+      return titleEl ? String(titleEl.textContent || '').trim() : '';
+    }
+
+    function getLineNumberFromLineElement(textElement) {
+      const parentLine = textElement && textElement.closest('.sutra-line');
+      if (!parentLine) return '';
+      return String(parentLine.dataset.lineNumber || parentLine.getAttribute('data-line-number') || '').trim();
+    }
+
+    function lookupHomophoneForChar(char, lineSpecificDict, chapterDefaultDict, globalDict) {
+      if (lineSpecificDict && lineSpecificDict[char]) return lineSpecificDict[char];
+      if (chapterDefaultDict && chapterDefaultDict[char]) return chapterDefaultDict[char];
+      if (globalDict && globalDict[char]) return globalDict[char];
+      return null;
+    }
+
+    // 依同音字字典產生朗讀用文字（畫面仍顯示原文）
+    function applyHomophonesToSpeechText(text, lineSpecificDict, chapterDefaultDict, globalDict) {
+      if (!text) return '';
+      let result = '';
+      let i = 0;
+      while (i < text.length) {
+        const charCode = text.charCodeAt(i);
+        if (charCode >= 0xD800 && charCode <= 0xDBFF && i + 1 < text.length) {
+          const nextCharCode = text.charCodeAt(i + 1);
+          if (nextCharCode >= 0xDC00 && nextCharCode <= 0xDFFF) {
+            const fullChar = text.substring(i, i + 2);
+            const homophone = lookupHomophoneForChar(fullChar, lineSpecificDict, chapterDefaultDict, globalDict);
+            result += homophone || fullChar;
+            i += 2;
+            continue;
+          }
+        }
+        const char = text.charAt(i);
+        const homophone = lookupHomophoneForChar(char, lineSpecificDict, chapterDefaultDict, globalDict);
+        result += homophone || char;
+        i += 1;
+      }
+      return result;
+    }
+
+    async function getHomophoneDictForSpeech() {
+      const now = Date.now();
+      if (speechHomophoneDictCache && (now - speechHomophoneDictFetchedAt) < 5 * 60 * 1000) {
+        return speechHomophoneDictCache;
+      }
+      try {
+        const dict = await getFullHomophoneDict();
+        speechHomophoneDictCache = dict || {};
+        speechHomophoneDictFetchedAt = now;
+        return speechHomophoneDictCache;
+      } catch (error) {
+        console.warn('朗讀套用同音字失敗，改念原文:', error);
+        return speechHomophoneDictCache || {};
+      }
+    }
+
+    async function prepareSpeechText(textElement) {
+      const originalText = getOriginalLineText(textElement);
+      const chapterTitle = getChapterTitleFromLineElement(textElement);
+      const lineNumber = getLineNumberFromLineElement(textElement);
+      const homophoneDict = await getHomophoneDictForSpeech();
+
+      const lineSpecificDict = (chapterTitle && lineNumber &&
+        homophoneDict[chapterTitle] && homophoneDict[chapterTitle][lineNumber])
+        ? homophoneDict[chapterTitle][lineNumber] : {};
+      const chapterDefaultDict = (chapterTitle &&
+        homophoneDict[chapterTitle] && homophoneDict[chapterTitle][''])
+        ? homophoneDict[chapterTitle][''] : {};
+      const globalDict = (homophoneDict[''] && homophoneDict[''][''])
+        ? homophoneDict[''][''] : {};
+
+      return applyHomophonesToSpeechText(originalText, lineSpecificDict, chapterDefaultDict, globalDict);
+    }
+
     // 預熱語音引擎的函數
     function warmUpSpeechEngine() {
       return new Promise((resolve) => {
@@ -3134,7 +3226,7 @@
     }
 
     // 朗讀下一段
-    function readNext() {
+    async function readNext() {
       if (!STATE.isReading || STATE.isPaused) {
         return;
       }
@@ -3181,29 +3273,18 @@
 
       STATE.lastCharIndex = 0;
       const textElement = originalTexts[STATE.currentIndex];
-      let text = '';
+      const speechText = await prepareSpeechText(textElement);
 
-      // 遍歷所有子節點
-      textElement.childNodes.forEach(node => {
-        if (node.nodeType === Node.ELEMENT_NODE && node.classList.contains('homophone-container')) {
-          // 取同音字（在 homophone-text 中的文字）
-          const homophoneText = node.querySelector('.homophone-text');
-          if (homophoneText) {
-            text += homophoneText.textContent;
-          }
-        } else if (node.nodeType === Node.TEXT_NODE) {
-          // 取原文
-          text += node.textContent;
-        }
-      });
-
-      // 處理文本並保存
-      STATE.currentText = processText(text);
+      // 朗讀用文字：一律套用同音字字典；畫面仍顯示原文
+      STATE.currentText = processText(speechText);
       
       // 調試信息
-      console.log('原始文本:', text);
-      console.log('處理後文本:', STATE.currentText);
+      console.log('朗讀文本(已套用同音字):', STATE.currentText);
       console.log('文本長度:', STATE.currentText.length);
+
+      if (!STATE.isReading || STATE.isPaused) {
+        return;
+      }
 
       STATE.currentUtterance = new SpeechSynthesisUtterance(STATE.currentText);
       STATE.currentUtterance.lang = 'zh-TW';
