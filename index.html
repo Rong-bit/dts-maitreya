@@ -6,6 +6,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="X-UA-Compatible" content="IE=edge">
   <title>大慈山彌勒道場</title>
+  <script>
+    // GitHub Pages／本機沒有 google.script，立即導向可運作的線上版
+    (function () {
+      var ONLINE_APP_URL = 'https://script.google.com/macros/s/AKfycbxzWiK-jRfWXS2M9AuIFG3rK0_GveXn3UvtEWhu3Yv2M3HD-ZvWSJQ4miEi5-WdOANsqQ/exec';
+      var host = location.hostname || '';
+      var isAppsScriptHost = host.indexOf('script.google.com') !== -1 ||
+        host.indexOf('googleusercontent.com') !== -1;
+      if (!isAppsScriptHost) {
+        if (navigator.serviceWorker) {
+          navigator.serviceWorker.getRegistrations().then(function (regs) {
+            regs.forEach(function (reg) { reg.unregister(); });
+          }).catch(function () {});
+        }
+        location.replace(ONLINE_APP_URL);
+      }
+    })();
+  </script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <style>
     /* CSS 變數定義 */

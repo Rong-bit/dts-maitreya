@@ -1,5 +1,5 @@
-// Service Worker 版本號
-const CACHE_VERSION = 'v1';
+// Service Worker 版本號（升版以清掉舊快取，避免 GitHub Pages 卡住舊 index）
+const CACHE_VERSION = 'v4';
 const CACHE_NAME = `妙華蓮華經-${CACHE_VERSION}`;
 
 // 需要預先快取的資源
@@ -60,37 +60,20 @@ self.addEventListener('fetch', function(event) {
     return;
   }
 
-  // 對於 HTML 頁面，使用快取優先策略
-  if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.endsWith('.html')) {
+  // HTML 改網路優先，避免舊頁面被快取卡住
+  if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.endsWith('.html') || url.pathname.endsWith('/')) {
     event.respondWith(
-      caches.match(event.request).then(function(cachedResponse) {
-        // 如果快取中有，先返回快取版本，同時在背景更新
-        if (cachedResponse) {
-          // 在背景嘗試更新快取
-          fetch(event.request).then(function(networkResponse) {
-            if (networkResponse.ok) {
-              caches.open(CACHE_NAME).then(function(cache) {
-                cache.put(event.request, networkResponse.clone());
-              });
-            }
-          }).catch(function() {
-            // 網路請求失敗時忽略錯誤
+      fetch(event.request).then(function(networkResponse) {
+        if (networkResponse.ok) {
+          const responseClone = networkResponse.clone();
+          caches.open(CACHE_NAME).then(function(cache) {
+            cache.put(event.request, responseClone);
           });
-          return cachedResponse;
         }
-        // 如果快取中沒有，從網路獲取
-        return fetch(event.request).then(function(networkResponse) {
-          if (networkResponse.ok) {
-            const responseClone = networkResponse.clone();
-            caches.open(CACHE_NAME).then(function(cache) {
-              cache.put(event.request, responseClone);
-            });
-          }
-          return networkResponse;
-        }).catch(function(error) {
-          console.error('[Service Worker] 網路請求失敗:', error);
-          // 如果網路失敗且快取也沒有，返回基本的離線頁面（可選）
-          return new Response('離線狀態，無法載入頁面', {
+        return networkResponse;
+      }).catch(function() {
+        return caches.match(event.request).then(function(cachedResponse) {
+          return cachedResponse || new Response('離線狀態，無法載入頁面', {
             status: 503,
             statusText: 'Service Unavailable',
             headers: new Headers({
