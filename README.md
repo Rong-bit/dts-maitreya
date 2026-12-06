@@ -2,28 +2,31 @@
 
 <div align="center">
 
-## 🌐 [**點擊這裡立即訪問線上版本** →](https://script.google.com/macros/s/AKfycbxzWiK-jRfWXS2M9AuIFG3rK0_GveXn3UvtEWhu3Yv2M3HD-ZvWSJQ4miEi5-WdOANsqQ/exec)
+## 🌐 [**點擊這裡立即訪問靜網版本** →](https://rong-bit.github.io/dts-maitreya/)
 
-[![訪問線上版本](https://img.shields.io/badge/🌐-訪問線上版本-00AA00?style=for-the-badge&logo=google&logoColor=white)](https://script.google.com/macros/s/AKfycbxzWiK-jRfWXS2M9AuIFG3rK0_GveXn3UvtEWhu3Yv2M3HD-ZvWSJQ4miEi5-WdOANsqQ/exec)
+[![靜網版本](https://img.shields.io/badge/🌐-靜網版本-00AA00?style=for-the-badge&logo=github&logoColor=white)](https://rong-bit.github.io/dts-maitreya/)
 [![GitHub 倉庫](https://img.shields.io/badge/GitHub-源代碼-blue?style=for-the-badge&logo=github)](https://github.com/Rong-bit/dts-maitreya)
 
-> **⚠️ 重要提示**：此 GitHub 倉庫只提供源代碼，**不能**直接當網站使用。請一律開線上版本（Google Apps Script）。若已啟用 GitHub Pages（`/docs`），會自動導向線上版。
+> **架構**：前端用 **GitHub Pages 靜網**；經文／同音字資料仍來自 **Google 試算表**，由 Apps Script 公開 API 提供。  
+> 修改 `Code.gs` 後必須 **重新部署 Web App**（執行身分：我；存取權：任何人）。
 
 ---
 
 </div>
 
-這是一個基於 Google Apps Script 開發的佛經閱讀與翻譯系統，提供經文閱讀、語音朗讀、同音字顯示、AI 翻譯等功能。
+這是佛經閱讀與翻譯系統：靜態前端 + Google 試算表資料，提供經文閱讀、語音朗讀、同音字顯示、AI 翻譯等功能。
 
 ### 📍 快速連結
 
-- **🌐 [線上版本（推薦）](https://script.google.com/macros/s/AKfycbxzWiK-jRfWXS2M9AuIFG3rK0_GveXn3UvtEWhu3Yv2M3HD-ZvWSJQ4miEi5-WdOANsqQ/exec)** - 完整的應用程式，可直接使用
+- **🌐 [靜網版本（推薦）](https://rong-bit.github.io/dts-maitreya/)** - GitHub Pages 前端，資料讀自試算表
+- **🔧 [Apps Script API／舊版內嵌頁](https://script.google.com/macros/s/AKfycbxzWiK-jRfWXS2M9AuIFG3rK0_GveXn3UvtEWhu3Yv2M3HD-ZvWSJQ4miEi5-WdOANsqQ/exec)** - 資料 API 與可選的 GAS 內嵌介面
 - **📦 [GitHub 倉庫](https://github.com/Rong-bit/dts-maitreya)** - 源代碼和文檔
 
 ## 專案結構
 
-- `Code.gs` - Google Apps Script 後端代碼（服務器端邏輯）
-- `index.html` - 前端 HTML 模板文件（用戶界面）
+- `Code.gs` - Google Apps Script（讀試算表 + 公開 JSONP API）
+- `index.html` - 靜網／GAS 共用前端
+- `docs/index.html` - Pages `/docs` 說明頁（若來源設為根目錄，請開倉庫根網址）
 
 ## 功能特色
 
@@ -41,6 +44,16 @@
 - 🔁 重複播放功能
 
 ## 部署說明
+
+### 靜網（GitHub Pages）+ 試算表 API
+
+1. 將最新 `index.html`、`Code.gs` 推上 GitHub（Pages 來源建議：**Deploy from branch → `/ (root)`**）
+2. 在 Google Apps Script 編輯器貼上最新 `Code.gs`
+3. **部署 → 管理部署作業 → 編輯 → 新版本**
+   - 執行身分：**我**
+   - 誰可以存取：**任何人**
+4. 確認 `index.html` 內 `DATA_API_URL` 與 Web App `/exec` 網址一致
+5. 瀏覽器強制重新整理（必要時清除該站 Service Worker）
 
 ### 方法一：使用 clasp（推薦）
 

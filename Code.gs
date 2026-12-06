@@ -1,6 +1,13 @@
 function doGet(e) {
   try {
-    // 檢查用戶權限
+    const params = (e && e.parameter) ? e.parameter : {};
+
+    // 靜網前端：有 action 時回傳 JSON／JSONP，不要求登入
+    if (params.action) {
+      return handlePublicApi_(params);
+    }
+
+    // 檢查用戶權限（GAS 內嵌頁面）
     const user = Session.getActiveUser();
     if (!user) {
       throw new Error('無法獲取用戶信息，請確保您已登入');
@@ -50,6 +57,73 @@ function doGet(e) {
       </html>
     `);
   }
+}
+
+/**
+ * 公開讀取 API（供 GitHub Pages 等靜態前端使用）
+ * 部署：執行身分「我」＋存取權「任何人」
+ * 統一回應：{ ok, data, error }
+ */
+function handlePublicApi_(params) {
+  const action = String(params.action || '').trim();
+  let payload;
+
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (!ss) {
+      throw new Error('無法訪問試算表');
+    }
+
+    let data;
+    switch (action) {
+      case 'getAllSheetNames':
+        data = getAllSheetNames();
+        break;
+      case 'loadSheetHeaders':
+        if (!params.sheetName) {
+          throw new Error('缺少 sheetName');
+        }
+        data = loadSheetHeaders(String(params.sheetName));
+        break;
+      case 'loadSheetData':
+        if (!params.sheetName) {
+          throw new Error('缺少 sheetName');
+        }
+        data = loadSheetData(String(params.sheetName));
+        break;
+      case 'getFullHomophoneDict':
+        data = getFullHomophoneDict();
+        break;
+      case 'getHomophoneDict':
+        data = getHomophoneDict(params.chapterTitle || '', params.lineNumber || '');
+        break;
+      default:
+        throw new Error('不支援的 action：' + action);
+    }
+
+    payload = { ok: true, data: data, error: null };
+  } catch (error) {
+    Logger.log('公開 API 錯誤：' + error.toString());
+    payload = { ok: false, data: null, error: error.toString() };
+  }
+
+  return createApiOutput_(payload, params.callback);
+}
+
+function createApiOutput_(payload, callback) {
+  const json = JSON.stringify(payload);
+  const safeCallback = String(callback || '').trim();
+
+  // 僅允許簡單 callback 名稱，避免注入
+  if (safeCallback && /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(safeCallback)) {
+    return ContentService
+      .createTextOutput(safeCallback + '(' + json + ');')
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
+
+  return ContentService
+    .createTextOutput(json)
+    .setMimeType(ContentService.MimeType.JSON);
 }
 
 // 新增：輕量級載入工作表標題行（僅第一行）

@@ -3,9 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>大慈山彌勒道場｜導向線上版</title>
-  <meta http-equiv="refresh" content="0; url=https://script.google.com/macros/s/AKfycbxzWiK-jRfWXS2M9AuIFG3rK0_GveXn3UvtEWhu3Yv2M3HD-ZvWSJQ4miEi5-WdOANsqQ/exec">
-  <link rel="canonical" href="https://script.google.com/macros/s/AKfycbxzWiK-jRfWXS2M9AuIFG3rK0_GveXn3UvtEWhu3Yv2M3HD-ZvWSJQ4miEi5-WdOANsqQ/exec">
+  <title>大慈山彌勒道場｜靜網入口說明</title>
   <style>
     :root {
       --primary: #8B4513;
@@ -26,30 +24,25 @@
         linear-gradient(180deg, #faf6f0 0%, var(--bg) 100%);
     }
     .card {
-      width: min(520px, 100%);
+      width: min(560px, 100%);
       background: rgba(255, 255, 255, 0.95);
       border: 2px solid var(--primary);
       border-radius: 16px;
       box-shadow: 0 10px 30px rgba(139, 69, 19, 0.12);
       padding: 36px 28px;
       text-align: center;
+      line-height: 1.7;
     }
     h1 {
       color: var(--primary);
       font-size: 1.8rem;
       margin-bottom: 12px;
     }
-    p {
-      line-height: 1.7;
-      margin-bottom: 12px;
-    }
-    .note {
-      color: #666;
-      font-size: 0.95rem;
-      margin-bottom: 24px;
-    }
+    p { margin-bottom: 12px; }
+    .note { color: #666; font-size: 0.95rem; margin-bottom: 24px; }
     a.button {
       display: inline-block;
+      margin: 6px;
       padding: 12px 24px;
       background: var(--primary);
       color: #fff;
@@ -58,19 +51,20 @@
       font-weight: bold;
     }
     a.button:hover { background: #6B3413; }
+    a.secondary {
+      background: #fff;
+      color: var(--primary);
+      border: 2px solid var(--primary);
+    }
   </style>
 </head>
 <body>
   <main class="card">
     <h1>大慈山彌勒道場</h1>
-    <p>GitHub 只存放原始碼，無法直接讀取經文資料。</p>
-    <p class="note">正在帶您前往可正常使用的線上版本…</p>
-    <a class="button" href="https://script.google.com/macros/s/AKfycbxzWiK-jRfWXS2M9AuIFG3rK0_GveXn3UvtEWhu3Yv2M3HD-ZvWSJQ4miEi5-WdOANsqQ/exec">
-      立即開啟線上版
-    </a>
+    <p>靜網前端請開倉庫 <strong>GitHub Pages 根目錄</strong>（不是本 /docs 說明頁）。</p>
+    <p class="note">經文資料來自 Google 試算表；前端透過 Apps Script API 讀取。若 Pages 來源設為根目錄，網址通常是：</p>
+    <a class="button" href="https://rong-bit.github.io/dts-maitreya/">開啟靜網閱讀頁</a>
+    <a class="button secondary" href="https://github.com/Rong-bit/dts-maitreya">回到 GitHub 倉庫</a>
   </main>
-  <script>
-    location.replace('https://script.google.com/macros/s/AKfycbxzWiK-jRfWXS2M9AuIFG3rK0_GveXn3UvtEWhu3Yv2M3HD-ZvWSJQ4miEi5-WdOANsqQ/exec');
-  </script>
 </body>
 </html>

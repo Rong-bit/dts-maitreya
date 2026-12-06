@@ -6,23 +6,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="X-UA-Compatible" content="IE=edge">
   <title>大慈山彌勒道場</title>
-  <script>
-    // GitHub Pages／本機沒有 google.script，立即導向可運作的線上版
-    (function () {
-      var ONLINE_APP_URL = 'https://script.google.com/macros/s/AKfycbxzWiK-jRfWXS2M9AuIFG3rK0_GveXn3UvtEWhu3Yv2M3HD-ZvWSJQ4miEi5-WdOANsqQ/exec';
-      var host = location.hostname || '';
-      var isAppsScriptHost = host.indexOf('script.google.com') !== -1 ||
-        host.indexOf('googleusercontent.com') !== -1;
-      if (!isAppsScriptHost) {
-        if (navigator.serviceWorker) {
-          navigator.serviceWorker.getRegistrations().then(function (regs) {
-            regs.forEach(function (reg) { reg.unregister(); });
-          }).catch(function () {});
-        }
-        location.replace(ONLINE_APP_URL);
-      }
-    })();
-  </script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <style>
     /* CSS 變數定義 */
@@ -1451,7 +1434,10 @@
   <script>
     // 預載入的工作表名稱（從後端傳遞）
     var sheetNames = [];
-    const ONLINE_APP_URL = 'https://script.google.com/macros/s/AKfycbxzWiK-jRfWXS2M9AuIFG3rK0_GveXn3UvtEWhu3Yv2M3HD-ZvWSJQ4miEi5-WdOANsqQ/exec';
+    // 靜網前端讀取 Google 試算表的公開 API（Apps Script Web App）
+    const DATA_API_URL = 'https://script.google.com/macros/s/AKfycbxzWiK-jRfWXS2M9AuIFG3rK0_GveXn3UvtEWhu3Yv2M3HD-ZvWSJQ4miEi5-WdOANsqQ/exec';
+    const LOCAL_BOOKMARKS_KEY = 'dts_maitreya_bookmarks';
+    const LOCAL_PROGRESS_KEY = 'dts_maitreya_reading_progress';
 
     // 僅在 Google Apps Script 網頁應用中才有 google.script
     function isGoogleScriptAvailable() {
@@ -1460,22 +1446,56 @@
              google.script.run;
     }
 
-    function showAppsScriptRequiredMessage(targetEl) {
-      const host = targetEl || document.getElementById('content');
-      if (!host) return;
-      host.innerHTML = `
-        <div style="text-align: center; padding: 50px; color: #666; line-height: 1.8;">
-          <h2 style="color: #8B4513; margin-bottom: 16px;">請使用線上版本</h2>
-          <p>此頁面需要透過 Google Apps Script 才能載入經文。</p>
-          <p>GitHub／本機開啟無法讀取試算表資料。</p>
-          <p style="margin-top: 24px;">
-            <a href="${ONLINE_APP_URL}" target="_top" rel="noopener"
-               style="display: inline-block; padding: 12px 24px; background: #8B4513; color: #fff; text-decoration: none; border-radius: 8px; font-weight: bold;">
-              開啟線上佛經閱讀系統
-            </a>
-          </p>
-        </div>
-      `;
+    // 靜網用 JSONP 呼叫 GAS API（避開 CORS／轉址問題）
+    function apiRequest(action, params) {
+      return new Promise((resolve, reject) => {
+        const callbackName = '_gasCb_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
+        const script = document.createElement('script');
+        const timeout = setTimeout(() => {
+          cleanup();
+          reject(new Error('資料服務回應逾時，請稍後重試'));
+        }, 30000);
+
+        function cleanup() {
+          clearTimeout(timeout);
+          try { delete window[callbackName]; } catch (e) { window[callbackName] = undefined; }
+          if (script.parentNode) script.parentNode.removeChild(script);
+        }
+
+        window[callbackName] = function(payload) {
+          cleanup();
+          if (!payload || payload.ok === false) {
+            reject(new Error((payload && payload.error) || '資料服務回應失敗'));
+            return;
+          }
+          resolve(payload.data);
+        };
+
+        const query = new URLSearchParams(Object.assign({}, params || {}, {
+          action: action,
+          callback: callbackName
+        }));
+        script.src = DATA_API_URL + '?' + query.toString();
+        script.onerror = function() {
+          cleanup();
+          reject(new Error('無法連線資料服務，請確認 Apps Script 已部署為「任何人」可存取'));
+        };
+        document.head.appendChild(script);
+      });
+    }
+
+    function readLocalJson(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return fallback;
+        return JSON.parse(raw);
+      } catch (e) {
+        return fallback;
+      }
+    }
+
+    function writeLocalJson(key, value) {
+      localStorage.setItem(key, JSON.stringify(value));
     }
     
     // 兼容性檢測
@@ -2510,24 +2530,62 @@
           return sheetNames;
         }
 
-        if (!isGoogleScriptAvailable()) {
-          throw new Error('Google Apps Script 服務不可用，請從線上版本開啟');
+        if (isGoogleScriptAvailable()) {
+          return new Promise((resolve, reject) => {
+            google.script.run
+              .withSuccessHandler(names => {
+                resolve(names || []);
+              })
+              .withFailureHandler(error => {
+                console.error('載入工作表名稱失敗:', error);
+                reject(error || new Error('載入工作表名稱失敗'));
+              })
+              .getAllSheetNames();
+          });
         }
 
-        return new Promise((resolve, reject) => {
-          google.script.run
-            .withSuccessHandler(names => {
-              resolve(names || []);
-            })
-            .withFailureHandler(error => {
-              console.error('載入工作表名稱失敗:', error);
-              reject(error || new Error('載入工作表名稱失敗'));
-            })
-            .getAllSheetNames();
-        });
+        return (await apiRequest('getAllSheetNames')) || [];
       } catch (error) {
         console.error('載入工作表名稱錯誤:', error);
         throw error;
+      }
+    }
+
+    function applyChapterHeaderOptions(sheetName, headerData) {
+      const chapterSelect = document.getElementById('chapterSelect');
+      chapterSelect.innerHTML = '<option value="">請選擇品名</option>';
+
+      if (!headerData || headerData.length === 0) {
+        return;
+      }
+
+      const headers = headerData[0];
+      let chapterCount = 0;
+
+      for (let col = 0; col < headers.length; col += 2) {
+        if (headers[col] && headers[col].toString().trim()) {
+          const chapterTitle = headers[col].toString().trim();
+          const option = document.createElement('option');
+          option.value = chapterCount;
+          option.textContent = chapterTitle;
+          chapterSelect.appendChild(option);
+          chapterCount++;
+        }
+      }
+
+      if (chapterCount <= 1) {
+        chapterSelect.style.display = 'none';
+        if (chapterCount === 1) {
+          setTimeout(() => changeSutra(sheetName), 100);
+        }
+      } else {
+        chapterSelect.style.display = 'block';
+        const contentDiv = document.getElementById('content');
+        contentDiv.innerHTML = `
+          <div style="text-align: center; padding: 50px; color: #666; font-size: 1.1em;">
+            <p>請從上方下拉選單選擇要閱讀的品名</p>
+          </div>
+        `;
       }
     }
 
@@ -2535,63 +2593,25 @@
     async function loadChapterOptions(sheetName) {
       try {
         console.log(`開始載入工作表標題行: ${sheetName}`);
-        if (!isGoogleScriptAvailable()) {
-          throw new Error('Google Apps Script 服務不可用，請從線上版本開啟');
+        let headerData;
+
+        if (isGoogleScriptAvailable()) {
+          headerData = await new Promise((resolve, reject) => {
+            google.script.run
+              .withSuccessHandler(resolve)
+              .withFailureHandler(error => {
+                console.error(`載入工作表 ${sheetName} 標題行失敗:`, error);
+                reject(error);
+              })
+              .loadSheetHeaders(sheetName);
+          });
+        } else {
+          headerData = await apiRequest('loadSheetHeaders', { sheetName: sheetName });
         }
 
-        return new Promise((resolve, reject) => {
-          google.script.run
-            .withSuccessHandler(headerData => {
-              console.log(`成功載入工作表標題行: ${sheetName}`);
-              
-              // 生成品名選項但不顯示內容
-              const chapterSelect = document.getElementById('chapterSelect');
-              chapterSelect.innerHTML = '<option value="">請選擇品名</option>';
-              
-              // 解析標題行獲取品名
-              if (headerData && headerData.length > 0) {
-                const headers = headerData[0];
-                let chapterCount = 0;
-                
-                // 遍歷奇數欄位（品名欄位）
-                for (let col = 0; col < headers.length; col += 2) {
-                  if (headers[col] && headers[col].toString().trim()) {
-                    const chapterTitle = headers[col].toString().trim();
-                    const option = document.createElement('option');
-                    option.value = chapterCount;
-                    option.textContent = chapterTitle;
-                    chapterSelect.appendChild(option);
-                    chapterCount++;
-                  }
-                }
-                
-                // 根據品名數量決定是否顯示選擇器
-                if (chapterCount <= 1) {
-                  chapterSelect.style.display = 'none';
-                  if (chapterCount === 1) {
-                    // 只有一個品名時，自動載入完整數據
-                    setTimeout(() => changeSutra(sheetName), 100);
-                  }
-                } else {
-                  chapterSelect.style.display = 'block';
-                  // 多個品名時顯示提示
-                  const contentDiv = document.getElementById('content');
-                  contentDiv.innerHTML = `
-                    <div style="text-align: center; padding: 50px; color: #666; font-size: 1.1em;">
-                      <p>請從上方下拉選單選擇要閱讀的品名</p>
-                    </div>
-                  `;
-                }
-              }
-              
-              resolve(headerData);
-            })
-            .withFailureHandler(error => {
-              console.error(`載入工作表 ${sheetName} 標題行失敗:`, error);
-              reject(error);
-            })
-            .loadSheetHeaders(sheetName);
-        });
+        console.log(`成功載入工作表標題行: ${sheetName}`);
+        applyChapterHeaderOptions(sheetName, headerData);
+        return headerData;
       } catch (error) {
         console.error(`載入工作表 ${sheetName} 標題行錯誤:`, error);
         throw error;
@@ -2615,24 +2635,24 @@
           return sheetDataCache[sheetName];
         }
 
-        if (!isGoogleScriptAvailable()) {
-          throw new Error('Google Apps Script 服務不可用，請從線上版本開啟');
+        let data;
+        if (isGoogleScriptAvailable()) {
+          data = await new Promise((resolve, reject) => {
+            google.script.run
+              .withSuccessHandler(resolve)
+              .withFailureHandler(error => {
+                console.error(`載入工作表 ${sheetName} 數據失敗:`, error);
+                reject(error || new Error(`載入工作表失敗：${sheetName}`));
+              })
+              .loadSheetData(sheetName);
+          });
+        } else {
+          data = await apiRequest('loadSheetData', { sheetName: sheetName });
         }
 
-        return new Promise((resolve, reject) => {
-          google.script.run
-            .withSuccessHandler(data => {
-              // 緩存數據
-              sheetDataCache[sheetName] = data || [];
-              loadedSheets.add(sheetName);
-              resolve(data || []);
-            })
-            .withFailureHandler(error => {
-              console.error(`載入工作表 ${sheetName} 數據失敗:`, error);
-              reject(error || new Error(`載入工作表失敗：${sheetName}`));
-            })
-            .loadSheetData(sheetName);
-        });
+        sheetDataCache[sheetName] = data || [];
+        loadedSheets.add(sheetName);
+        return sheetDataCache[sheetName];
       } catch (error) {
         console.error(`載入工作表 ${sheetName} 數據錯誤:`, error);
         throw error;
@@ -2754,9 +2774,20 @@
         console.error('初始化經文選擇器失敗:', error);
         const sutraSelect = document.getElementById('sutraSelect');
         if (sutraSelect) {
-          sutraSelect.innerHTML = '<option value="">請使用線上版本</option>';
+          sutraSelect.innerHTML = '<option value="">載入失敗</option>';
         }
-        showAppsScriptRequiredMessage();
+        const contentDiv = document.getElementById('content');
+        if (contentDiv) {
+          const detail = escapeHtml(error && (error.message || error.toString()) || '未知錯誤');
+          contentDiv.innerHTML = `
+            <div style="text-align: center; padding: 50px; color: #666; line-height: 1.8;">
+              <h2 style="color: #8B4513; margin-bottom: 16px;">經文載入失敗</h2>
+              <p>無法從 Google 試算表讀取資料。</p>
+              <p style="margin-top: 12px; font-size: 0.95em; color: #999;">${detail}</p>
+              <p style="margin-top: 20px;">請確認 Apps Script Web App 已重新部署為「任何人」可存取。</p>
+            </div>
+          `;
+        }
       }
     }
 
@@ -3918,11 +3949,6 @@
           return text;
         }
 
-        // 檢查 Google Apps Script 是否可用
-        if (!isGoogleScriptAvailable()) {
-          throw new Error('Google Apps Script 服務不可用，請從線上版本開啟');
-        }
-
         const homophoneDict = await getHomophoneDict(chapterTitle, lineNumber);
         if (!homophoneDict || Object.keys(homophoneDict).length === 0) {
           console.warn('同音字字典為空或無效');
@@ -4166,54 +4192,40 @@
         // 首次載入時顯示提示
         console.log(`正在載入同音字字典 - 品名: ${chapterTitle || '全域'}, 行號: ${lineNumber || '預設'}`);
 
-        return new Promise((resolve, reject) => {
-          // 添加超時處理
-          const timeout = setTimeout(() => {
-            reject(new Error('同音字服務響應超時'));
-          }, 10000); // 10秒超時
+        let result;
+        if (isGoogleScriptAvailable()) {
+          result = await new Promise((resolve, reject) => {
+            const timeout = setTimeout(() => {
+              reject(new Error('同音字服務響應超時'));
+            }, 10000);
 
-          google.script.run
-            .withSuccessHandler((result) => {
-              clearTimeout(timeout);
-              
-              if (!result) {
-                if (!homophoneDictCache) homophoneDictCache = {};
-                homophoneDictCache[cacheKey] = {};
-                lastHomophoneDictFetch = now;
-                resolve({});
-                return;
-              }
-              
-              if (typeof result !== 'object') {
-                if (!homophoneDictCache) homophoneDictCache = {};
-                homophoneDictCache[cacheKey] = {};
-                lastHomophoneDictFetch = now;
-                resolve({});
-                return;
-              }
-              
-              const keys = Object.keys(result);
-              
-              if (keys.length === 0) {
-                if (!homophoneDictCache) homophoneDictCache = {};
-                homophoneDictCache[cacheKey] = {};
-                lastHomophoneDictFetch = now;
-                resolve({});
-                return;
-              }
-              
-              if (!homophoneDictCache) homophoneDictCache = {};
-              homophoneDictCache[cacheKey] = result;
-              lastHomophoneDictFetch = now;
-              resolve(result);
-            })
-            .withFailureHandler((error) => {
-              clearTimeout(timeout);
-              console.error('同音字服務調用失敗:', error);
-              reject(new Error(`同音字服務錯誤: ${error.message || error}`));
-            })
-            .getHomophoneDict(chapterTitle, lineNumber);
-        });
+            google.script.run
+              .withSuccessHandler((data) => {
+                clearTimeout(timeout);
+                resolve(data);
+              })
+              .withFailureHandler((error) => {
+                clearTimeout(timeout);
+                console.error('同音字服務調用失敗:', error);
+                reject(new Error(`同音字服務錯誤: ${error.message || error}`));
+              })
+              .getHomophoneDict(chapterTitle, lineNumber);
+          });
+        } else {
+          result = await apiRequest('getHomophoneDict', {
+            chapterTitle: chapterTitle || '',
+            lineNumber: lineNumber || ''
+          });
+        }
+
+        if (!result || typeof result !== 'object') {
+          result = {};
+        }
+
+        if (!homophoneDictCache) homophoneDictCache = {};
+        homophoneDictCache[cacheKey] = result;
+        lastHomophoneDictFetch = now;
+        return result;
       } catch (error) {
         console.error('獲取同音字字典時發生錯誤:', error);
         throw error;
@@ -4223,35 +4235,33 @@
     // 獲取完整同音字字典結構
     async function getFullHomophoneDict() {
       try {
-        return new Promise((resolve, reject) => {
-          // 添加超時處理
-          const timeout = setTimeout(() => {
-            reject(new Error('同音字服務響應超時'));
-          }, 10000); // 10秒超時
+        let result;
+        if (isGoogleScriptAvailable()) {
+          result = await new Promise((resolve, reject) => {
+            const timeout = setTimeout(() => {
+              reject(new Error('同音字服務響應超時'));
+            }, 10000);
 
-          google.script.run
-            .withSuccessHandler((result) => {
-              clearTimeout(timeout);
-              
-              if (!result) {
-                resolve({});
-                return;
-              }
-              
-              if (typeof result !== 'object') {
-                resolve({});
-                return;
-              }
-              
-              resolve(result);
-            })
-            .withFailureHandler((error) => {
-              clearTimeout(timeout);
-              console.error('獲取完整同音字字典失敗:', error);
-              reject(new Error(`同音字服務錯誤: ${error.message || error}`));
-            })
-            .getFullHomophoneDict();
-        });
+            google.script.run
+              .withSuccessHandler((data) => {
+                clearTimeout(timeout);
+                resolve(data);
+              })
+              .withFailureHandler((error) => {
+                clearTimeout(timeout);
+                console.error('獲取完整同音字字典失敗:', error);
+                reject(new Error(`同音字服務錯誤: ${error.message || error}`));
+              })
+              .getFullHomophoneDict();
+          });
+        } else {
+          result = await apiRequest('getFullHomophoneDict');
+        }
+
+        if (!result || typeof result !== 'object') {
+          return {};
+        }
+        return result;
       } catch (error) {
         console.error('獲取完整同音字字典時發生錯誤:', error);
         throw error;
@@ -4390,86 +4400,107 @@
       if (lastSavedProgress === progressKey) return;
       
       lastSavedProgress = progressKey;
-      
-      google.script.run
-        .withSuccessHandler(() => {
-          console.log('閱讀進度已保存');
-        })
-        .withFailureHandler((error) => {
-          console.error('保存閱讀進度失敗:', error);
-        })
-        .saveReadingProgress(currentSutra, chapterIndex, lineNumber);
+
+      if (isGoogleScriptAvailable()) {
+        google.script.run
+          .withSuccessHandler(() => {
+            console.log('閱讀進度已保存');
+          })
+          .withFailureHandler((error) => {
+            console.error('保存閱讀進度失敗:', error);
+          })
+          .saveReadingProgress(currentSutra, chapterIndex, lineNumber);
+        return;
+      }
+
+      writeLocalJson(LOCAL_PROGRESS_KEY, {
+        current: {
+          sheetName: currentSutra,
+          chapterIndex: chapterIndex,
+          lineNumber: lineNumber,
+          timestamp: Date.now()
+        }
+      });
+      console.log('閱讀進度已保存（本機）');
+    }
+
+    function jumpToSavedProgress(currentData) {
+      const sutraSelect = document.getElementById('sutraSelect');
+      if (sutraSelect.value !== currentData.sheetName) {
+        sutraSelect.value = currentData.sheetName;
+        changeSutra(currentData.sheetName, true).then(() => {
+          setTimeout(() => {
+            const chapterSelect = document.getElementById('chapterSelect');
+            chapterSelect.value = currentData.chapterIndex;
+            handleChapterChange(currentData.chapterIndex);
+            setTimeout(() => {
+              const contentDiv = document.getElementById('content-' + currentData.sheetName);
+              if (contentDiv) {
+                const activeChapter = contentDiv.querySelector('.chapter-content.active');
+                if (activeChapter) {
+                  const targetLine = activeChapter.querySelector(`.sutra-line[data-line-number="${currentData.lineNumber}"]`);
+                  if (targetLine) {
+                    targetLine.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    targetLine.classList.add('selected');
+                    setTimeout(() => targetLine.classList.remove('selected'), 2000);
+                  }
+                }
+              }
+            }, 500);
+          }, 500);
+        });
+      } else {
+        const chapterSelect = document.getElementById('chapterSelect');
+        chapterSelect.value = currentData.chapterIndex;
+        handleChapterChange(currentData.chapterIndex);
+        setTimeout(() => {
+          const contentDiv = document.getElementById('content-' + currentData.sheetName);
+          if (contentDiv) {
+            const activeChapter = contentDiv.querySelector('.chapter-content.active');
+            if (activeChapter) {
+              const targetLine = activeChapter.querySelector(`.sutra-line[data-line-number="${currentData.lineNumber}"]`);
+              if (targetLine) {
+                targetLine.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                targetLine.classList.add('selected');
+                setTimeout(() => targetLine.classList.remove('selected'), 2000);
+              }
+            }
+          }
+        }, 500);
+      }
     }
 
     // 恢復閱讀進度
     function restoreReadingProgress() {
-      google.script.run
-        .withSuccessHandler((progress) => {
-          if (!progress || !progress.current) {
-            alert('沒有保存的閱讀進度');
-            return;
-          }
-          
-          const currentData = progress.current;
-          
-          // 確認是否要跳轉
-          if (confirm(`是否要跳轉到上次閱讀位置？\n經文：${currentData.sheetName}\n行號：${currentData.lineNumber}`)) {
-            // 切換到對應的經文
-            const sutraSelect = document.getElementById('sutraSelect');
-            if (sutraSelect.value !== currentData.sheetName) {
-              sutraSelect.value = currentData.sheetName;
-              changeSutra(currentData.sheetName, true).then(() => {
-                // 等待內容載入後選擇品名和跳轉到行號
-                setTimeout(() => {
-                  const chapterSelect = document.getElementById('chapterSelect');
-                  chapterSelect.value = currentData.chapterIndex;
-                  handleChapterChange(currentData.chapterIndex);
-                  
-                  // 跳轉到指定行號
-                  setTimeout(() => {
-                    const contentDiv = document.getElementById('content-' + currentData.sheetName);
-                    if (contentDiv) {
-                      const activeChapter = contentDiv.querySelector('.chapter-content.active');
-                      if (activeChapter) {
-                        const targetLine = activeChapter.querySelector(`.sutra-line[data-line-number="${currentData.lineNumber}"]`);
-                        if (targetLine) {
-                          targetLine.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                          targetLine.classList.add('selected');
-                          setTimeout(() => targetLine.classList.remove('selected'), 2000);
-                        }
-                      }
-                    }
-                  }, 500);
-                }, 500);
-              });
-            } else {
-              // 如果已經是當前經文，直接跳轉
-              const chapterSelect = document.getElementById('chapterSelect');
-              chapterSelect.value = currentData.chapterIndex;
-              handleChapterChange(currentData.chapterIndex);
-              
-              setTimeout(() => {
-                const contentDiv = document.getElementById('content-' + currentData.sheetName);
-                if (contentDiv) {
-                  const activeChapter = contentDiv.querySelector('.chapter-content.active');
-                  if (activeChapter) {
-                    const targetLine = activeChapter.querySelector(`.sutra-line[data-line-number="${currentData.lineNumber}"]`);
-                    if (targetLine) {
-                      targetLine.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                      targetLine.classList.add('selected');
-                      setTimeout(() => targetLine.classList.remove('selected'), 2000);
-                    }
-                  }
-                }
-              }, 500);
+      if (isGoogleScriptAvailable()) {
+        google.script.run
+          .withSuccessHandler((progress) => {
+            if (!progress || !progress.current) {
+              alert('沒有保存的閱讀進度');
+              return;
             }
-          }
-        })
-        .withFailureHandler((error) => {
-          console.error('獲取閱讀進度失敗:', error);
-          alert('獲取閱讀進度失敗：' + error.message);
-        })
-        .getReadingProgress();
+            const currentData = progress.current;
+            if (confirm(`是否要跳轉到上次閱讀位置？\n經文：${currentData.sheetName}\n行號：${currentData.lineNumber}`)) {
+              jumpToSavedProgress(currentData);
+            }
+          })
+          .withFailureHandler((error) => {
+            console.error('獲取閱讀進度失敗:', error);
+            alert('獲取閱讀進度失敗：' + error.message);
+          })
+          .getReadingProgress();
+        return;
+      }
+
+      const progress = readLocalJson(LOCAL_PROGRESS_KEY, null);
+      if (!progress || !progress.current) {
+        alert('沒有保存的閱讀進度');
+        return;
+      }
+      const currentData = progress.current;
+      if (confirm(`是否要跳轉到上次閱讀位置？\n經文：${currentData.sheetName}\n行號：${currentData.lineNumber}`)) {
+        jumpToSavedProgress(currentData);
+      }
     }
 
     // ==================== 書籤功能 ====================
@@ -4478,20 +4509,19 @@
     // 載入書籤並標記
     async function loadBookmarks() {
       try {
-        if (!isGoogleScriptAvailable()) {
-          return [];
+        if (isGoogleScriptAvailable()) {
+          bookmarksCache = await new Promise((resolve, reject) => {
+            google.script.run
+              .withSuccessHandler(resolve)
+              .withFailureHandler(reject)
+              .getAllBookmarks();
+          });
+        } else {
+          bookmarksCache = readLocalJson(LOCAL_BOOKMARKS_KEY, []);
         }
 
-        const bookmarks = await new Promise((resolve, reject) => {
-          google.script.run
-            .withSuccessHandler(resolve)
-            .withFailureHandler(reject)
-            .getAllBookmarks();
-        });
-        
-        bookmarksCache = bookmarks;
         markBookmarkedLines();
-        return bookmarks;
+        return bookmarksCache;
       } catch (error) {
         console.error('載入書籤失敗:', error);
         return [];
@@ -4557,108 +4587,130 @@
       const lineNumber = lineElement.dataset.lineNumber || lineElement.getAttribute('data-line-number');
       const textElement = lineElement.querySelector('.original-text');
       const lineText = textElement ? (textElement.textContent || textElement.innerText) : '';
-      
-      google.script.run
-        .withSuccessHandler((result) => {
-          if (result.success) {
-            alert('書籤已添加');
-            loadBookmarks(); // 重新載入書籤
-          } else {
-            alert(result.message);
-          }
-        })
-        .withFailureHandler((error) => {
-          console.error('添加書籤失敗:', error);
-          alert('添加書籤失敗：' + error.message);
-        })
-        .addBookmark(currentSutra, chapterIndex, chapterTitle, lineNumber, lineText);
+
+      if (isGoogleScriptAvailable()) {
+        google.script.run
+          .withSuccessHandler((result) => {
+            if (result.success) {
+              alert('書籤已添加');
+              loadBookmarks();
+            } else {
+              alert(result.message);
+            }
+          })
+          .withFailureHandler((error) => {
+            console.error('添加書籤失敗:', error);
+            alert('添加書籤失敗：' + error.message);
+          })
+          .addBookmark(currentSutra, chapterIndex, chapterTitle, lineNumber, lineText);
+        return;
+      }
+
+      const bookmarks = readLocalJson(LOCAL_BOOKMARKS_KEY, []);
+      const exists = bookmarks.some(b =>
+        b.sheetName === currentSutra &&
+        String(b.chapterIndex) === String(chapterIndex) &&
+        String(b.lineNumber) === String(lineNumber)
+      );
+      if (exists) {
+        alert('此行已有書籤');
+        return;
+      }
+      bookmarks.push({
+        id: 'local_' + Date.now(),
+        sheetName: currentSutra,
+        chapterIndex: chapterIndex,
+        chapterTitle: chapterTitle,
+        lineNumber: lineNumber,
+        lineText: lineText,
+        timestamp: Date.now()
+      });
+      writeLocalJson(LOCAL_BOOKMARKS_KEY, bookmarks);
+      alert('書籤已添加');
+      loadBookmarks();
     }
 
     // 刪除書籤
     function deleteBookmarkById(bookmarkId) {
-      google.script.run
-        .withSuccessHandler((result) => {
-          if (result.success) {
-            alert('書籤已刪除');
-            loadBookmarks(); // 重新載入書籤
-            showBookmarks(); // 刷新書籤列表
-          } else {
-            alert(result.message);
-          }
-        })
-        .withFailureHandler((error) => {
-          console.error('刪除書籤失敗:', error);
-          alert('刪除書籤失敗：' + error.message);
-        })
-        .deleteBookmark(bookmarkId);
+      if (isGoogleScriptAvailable()) {
+        google.script.run
+          .withSuccessHandler((result) => {
+            if (result.success) {
+              alert('書籤已刪除');
+              loadBookmarks();
+              showBookmarks();
+            } else {
+              alert(result.message);
+            }
+          })
+          .withFailureHandler((error) => {
+            console.error('刪除書籤失敗:', error);
+            alert('刪除書籤失敗：' + error.message);
+          })
+          .deleteBookmark(bookmarkId);
+        return;
+      }
+
+      const bookmarks = readLocalJson(LOCAL_BOOKMARKS_KEY, []).filter(b => b.id !== bookmarkId);
+      writeLocalJson(LOCAL_BOOKMARKS_KEY, bookmarks);
+      alert('書籤已刪除');
+      loadBookmarks();
+      showBookmarks();
+    }
+
+    function presentBookmarkManager(bookmarks) {
+      if (!bookmarks || bookmarks.length === 0) {
+        alert('目前沒有書籤');
+        return;
+      }
+
+      let bookmarkList = '書籤列表：\n\n';
+      bookmarks.forEach((bookmark, index) => {
+        const date = new Date(bookmark.timestamp);
+        bookmarkList += `${index + 1}. ${bookmark.sheetName} - ${bookmark.chapterTitle}\n`;
+        bookmarkList += `   行號：${bookmark.lineNumber}\n`;
+        bookmarkList += `   時間：${date.toLocaleString('zh-TW')}\n`;
+        bookmarkList += `   內容：${(bookmark.lineText || '').substring(0, 30)}...\n\n`;
+      });
+
+      bookmarkList += '\n輸入要刪除的書籤編號（1-' + bookmarks.length + '），或輸入 0 跳轉到書籤：';
+
+      const action = prompt(bookmarkList + '\n\n提示：Shift + Ctrl + 點擊經文行可添加/刪除書籤');
+      if (action === null) return;
+
+      const actionNum = parseInt(action);
+      if (!isNaN(actionNum) && actionNum > 0 && actionNum <= bookmarks.length) {
+        if (confirm('確定要刪除此書籤嗎？')) {
+          deleteBookmarkById(bookmarks[actionNum - 1].id);
+        }
+      } else if (!isNaN(actionNum) && actionNum === 0) {
+        if (bookmarks.length > 0) {
+          const bookmark = bookmarks[0];
+          jumpToSavedProgress({
+            sheetName: bookmark.sheetName,
+            chapterIndex: bookmark.chapterIndex,
+            lineNumber: bookmark.lineNumber
+          });
+        }
+      }
     }
 
     // 顯示書籤管理界面
     function showBookmarks() {
-      google.script.run
-        .withSuccessHandler((bookmarks) => {
-          if (!bookmarks || bookmarks.length === 0) {
-            alert('目前沒有書籤');
-            return;
-          }
-          
-          let bookmarkList = '書籤列表：\n\n';
-          bookmarks.forEach((bookmark, index) => {
-            const date = new Date(bookmark.timestamp);
-            bookmarkList += `${index + 1}. ${bookmark.sheetName} - ${bookmark.chapterTitle}\n`;
-            bookmarkList += `   行號：${bookmark.lineNumber}\n`;
-            bookmarkList += `   時間：${date.toLocaleString('zh-TW')}\n`;
-            bookmarkList += `   內容：${bookmark.lineText.substring(0, 30)}...\n\n`;
-          });
-          
-          bookmarkList += '\n輸入要刪除的書籤編號（1-' + bookmarks.length + '），或輸入 0 跳轉到書籤：';
-          
-          const action = prompt(bookmarkList + '\n\n提示：Shift + Ctrl + 點擊經文行可添加/刪除書籤');
-          
-          if (action === null) return;
-          
-          const actionNum = parseInt(action);
-          if (!isNaN(actionNum) && actionNum > 0 && actionNum <= bookmarks.length) {
-            // 刪除書籤
-            if (confirm('確定要刪除此書籤嗎？')) {
-              deleteBookmarkById(bookmarks[actionNum - 1].id);
-            }
-          } else if (!isNaN(actionNum) && actionNum === 0) {
-            // 跳轉到書籤（選擇第一個）
-            if (bookmarks.length > 0) {
-              const bookmark = bookmarks[0];
-              const sutraSelect = document.getElementById('sutraSelect');
-              sutraSelect.value = bookmark.sheetName;
-              changeSutra(bookmark.sheetName, true).then(() => {
-                setTimeout(() => {
-                  const chapterSelect = document.getElementById('chapterSelect');
-                  chapterSelect.value = bookmark.chapterIndex;
-                  handleChapterChange(bookmark.chapterIndex);
-                  
-                  setTimeout(() => {
-                    const contentDiv = document.getElementById('content-' + bookmark.sheetName);
-                    if (contentDiv) {
-                      const activeChapter = contentDiv.querySelector('.chapter-content.active');
-                      if (activeChapter) {
-                        const targetLine = activeChapter.querySelector(`.sutra-line[data-line-number="${bookmark.lineNumber}"]`);
-                        if (targetLine) {
-                          targetLine.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                          targetLine.classList.add('selected');
-                          setTimeout(() => targetLine.classList.remove('selected'), 2000);
-                        }
-                      }
-                    }
-                  }, 500);
-                }, 500);
-              });
-            }
-          }
-        })
-        .withFailureHandler((error) => {
-          console.error('獲取書籤失敗:', error);
-          alert('獲取書籤失敗：' + error.message);
-        })
-        .getAllBookmarks();
+      if (isGoogleScriptAvailable()) {
+        google.script.run
+          .withSuccessHandler((bookmarks) => {
+            presentBookmarkManager(bookmarks);
+          })
+          .withFailureHandler((error) => {
+            console.error('獲取書籤失敗:', error);
+            alert('獲取書籤失敗：' + error.message);
+          })
+          .getAllBookmarks();
+        return;
+      }
+
+      presentBookmarkManager(readLocalJson(LOCAL_BOOKMARKS_KEY, []));
     }
 
     // 切換書籤（手機版按鈕或電腦版快捷鍵）

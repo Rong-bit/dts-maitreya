@@ -1,5 +1,5 @@
 // Service Worker 版本號（升版以清掉舊快取，避免 GitHub Pages 卡住舊 index）
-const CACHE_VERSION = 'v4';
+const CACHE_VERSION = 'v5';
 const CACHE_NAME = `妙華蓮華經-${CACHE_VERSION}`;
 
 // 需要預先快取的資源
