@@ -2089,13 +2089,35 @@
 
 
 
+    // 經文載入序號：避免初始化與手動切換互相覆蓋
+    let sutraLoadSeq = 0;
+    let pendingAutoLoadTimer = null;
+
+    function isCurrentSutraSelection(sheetName) {
+      const sutraSelect = document.getElementById('sutraSelect');
+      return !!(sutraSelect && sheetName && sutraSelect.value === sheetName);
+    }
+
+    function beginSutraLoad(sheetName) {
+      sutraLoadSeq += 1;
+      if (pendingAutoLoadTimer) {
+        clearTimeout(pendingAutoLoadTimer);
+        pendingAutoLoadTimer = null;
+      }
+      currentHomophoneProcessing = null;
+      currentSutra = sheetName;
+      return sutraLoadSeq;
+    }
+
     // 優化切換經文（動態載入）
     async function changeSutra(sheetName, preserveChapterSelection = false) {
       if (!sheetName) return;
-      
-      // 取消之前的處理
-      currentHomophoneProcessing = null;
-      currentSutra = sheetName;
+
+      const loadSeq = beginSutraLoad(sheetName);
+      const sutraSelect = document.getElementById('sutraSelect');
+      if (sutraSelect && sutraSelect.value !== sheetName) {
+        sutraSelect.value = sheetName;
+      }
 
       // 顯示載入中提示
       const contentDiv = document.getElementById('content');
@@ -2109,6 +2131,11 @@
       try {
         // 載入工作表數據
         const sheetData = await loadSheetData(sheetName);
+
+        // 使用者已改選其他經文，丟棄這次結果
+        if (loadSeq !== sutraLoadSeq || !isCurrentSutraSelection(sheetName)) {
+          return;
+        }
         
         // 生成內容 HTML
         const contentHtml = generateSutraContent(sheetName, sheetData);
@@ -2229,12 +2256,19 @@
           lastHomophoneType = 'none';
         }
 
+        if (loadSeq !== sutraLoadSeq || !isCurrentSutraSelection(sheetName)) {
+          return;
+        }
+
                 // 平滑滾動到頂部
         window.scrollTo({
           top: 0,
           behavior: 'smooth'
         });
       } catch (error) {
+        if (loadSeq !== sutraLoadSeq || !isCurrentSutraSelection(sheetName)) {
+          return;
+        }
         console.error('載入經文內容失敗:', error);
         const detail = (error && (error.message || error.toString())) ? String(error.message || error) : '';
         contentDiv.innerHTML = `<div style="text-align: center; padding: 50px; color: #666;"><p>載入經文內容失敗，請重試</p>${detail ? `<p style="margin-top:12px;font-size:0.9em;color:#999;">${detail.replace(/[<>&]/g, s => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[s]))}</p>` : ''}</div>`;
@@ -2552,6 +2586,11 @@
     }
 
     function applyChapterHeaderOptions(sheetName, headerData) {
+      // 若使用者已改選其他經文，不要套用舊結果
+      if (!isCurrentSutraSelection(sheetName)) {
+        return;
+      }
+
       const chapterSelect = document.getElementById('chapterSelect');
       chapterSelect.innerHTML = '<option value="">請選擇品名</option>';
 
@@ -2576,7 +2615,17 @@
       if (chapterCount <= 1) {
         chapterSelect.style.display = 'none';
         if (chapterCount === 1) {
-          setTimeout(() => changeSutra(sheetName), 100);
+          if (pendingAutoLoadTimer) {
+            clearTimeout(pendingAutoLoadTimer);
+          }
+          pendingAutoLoadTimer = setTimeout(() => {
+            pendingAutoLoadTimer = null;
+            // 延遲期間若已改選，就不要載入舊經文
+            if (!isCurrentSutraSelection(sheetName)) {
+              return;
+            }
+            changeSutra(sheetName);
+          }, 100);
         }
       } else {
         chapterSelect.style.display = 'block';
@@ -2609,10 +2658,19 @@
           headerData = await apiRequest('loadSheetHeaders', { sheetName: sheetName });
         }
 
+        // 非同步回來時若已改選，忽略此結果
+        if (!isCurrentSutraSelection(sheetName)) {
+          console.log(`略過過期標題行: ${sheetName}`);
+          return null;
+        }
+
         console.log(`成功載入工作表標題行: ${sheetName}`);
         applyChapterHeaderOptions(sheetName, headerData);
         return headerData;
       } catch (error) {
+        if (!isCurrentSutraSelection(sheetName)) {
+          return null;
+        }
         console.error(`載入工作表 ${sheetName} 標題行錯誤:`, error);
         throw error;
       }
@@ -2762,11 +2820,13 @@
             sutraSelect.appendChild(option);
           });
         
-                  // 選擇第一個經文並載入標題行以顯示品名選單
+                  // 預設選第一部；若初始化期間使用者已手動改選，尊重使用者選擇
           if (sheetNames.length > 0) {
-            sutraSelect.value = sheetNames[0];
-            // 只載入第一個經文的標題行以生成品名下拉選單（輕量級載入）
-            await loadChapterOptions(sheetNames[0]);
+            if (!sutraSelect.value || !sheetNames.includes(sutraSelect.value)) {
+              sutraSelect.value = sheetNames[0];
+            }
+            const targetSutra = sutraSelect.value;
+            await loadChapterOptions(targetSutra);
           }
         
         
